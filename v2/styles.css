@@ -160,6 +160,15 @@ main { max-width:640px; margin:0 auto; padding:0 14px 28px; }
 .set-row.done .btn-set { background:var(--ok); border-color:var(--ok); box-shadow:0 2px 8px rgba(30,122,70,.35); }
 .set-row.done .btn-set svg { fill:#fff; }
 .set-row.done input { color:var(--ink3); background:transparent; border-color:var(--line); }
+.wu-hd { padding:8px 12px 0; font-size:10px; letter-spacing:.08em; text-transform:uppercase; color:var(--ink3); font-weight:700; }
+.wu-row { display:grid; grid-template-columns:30px 1fr 50px; align-items:center; gap:6px; padding:6px 12px; border-bottom:1px dashed var(--line); background:rgba(20,22,26,.025); }
+.wu-row .s-idx { font-family:var(--disp); font-weight:600; font-size:13px; color:var(--ink3); text-align:center; }
+.wu-row .wu-txt { font-family:var(--disp); font-size:17px; color:var(--ink2); display:flex; align-items:baseline; gap:8px; }
+.wu-row .wu-txt small { font-family:inherit; font-size:12px; color:var(--ink3); }
+.wu-row .btn-set { height:40px; }
+.wu-row.done { background:var(--ok-bg); }
+.wu-row.done .btn-set { background:var(--ok); border-color:var(--ok); }
+.wu-row.done .btn-set svg { fill:#fff; }
 .ex-foot { padding:10px 15px 13px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
 .btn-addset { font-size:13px; font-weight:700; color:var(--ink3); }
 

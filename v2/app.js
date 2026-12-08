@@ -9,6 +9,7 @@ J2.ensureBlockStart(settings, J2.todayISO());
 const saveDraft = () => { if (draft) store.saveDraft(draft); };
 const todayISO = () => J2.todayISO();
 const curPhase = () => J2.phase(J2.blockWeek(todayISO(), settings));
+const dayName = id => (DAYS[id] ? DAYS[id].name : id === "v1" ? "v1" : id);
 
 /* ===== Taburi ===== */
 const views = { azi: renderAzi, program: renderProgram, exercitii: renderExercitii, progres: renderProgres, unelte: renderUnelte };
@@ -73,7 +74,7 @@ function weekStrip(v) {
     const done = logs.filter(l => l.date === d && l.kind !== "odihna");
     const planned = J2.planDay(i, settings);
     const c = el("div", "wk" + (d === today ? " today" : "") + (done.length ? " done" : "") + (!done.length && d >= today && planned === nextId ? " plan" : ""));
-    c.innerHTML = `<span class="wk-n">${ZILE_SCURT[i]}</span><span class="wk-d">${J2.dateOf(d).getDate()}</span><span class="wk-dot"${done.length ? ` style="background:${DAYS[done[0].dayId] ? DAYS[done[0].dayId].color : "var(--ok)"}"` : ""}></span><span class="wk-k">${done.length ? DAYS[done[0].dayId].name : DAYS[planned].name}</span>`;
+    c.innerHTML = `<span class="wk-n">${ZILE_SCURT[i]}</span><span class="wk-d">${J2.dateOf(d).getDate()}</span><span class="wk-dot"${done.length ? ` style="background:${DAYS[done[0].dayId] ? DAYS[done[0].dayId].color : "var(--ok)"}"` : ""}></span><span class="wk-k">${done.length ? dayName(done[0].dayId) : DAYS[planned].name}</span>`;
     row.appendChild(c);
   }
   card.appendChild(row);
@@ -189,27 +190,11 @@ function kinetoCard(stateObj) {
 function renderForta(v, day) {
   const ph = J2.phase(draft.week);
   const plan = J2.effectivePlan(day.id, {}).map(p => ({ ...p, ex: draft.subsUsed[p.ex] || p.ex }));
-  // Încălzirea: generală + specifică + seriile de acomodare la primul compus
-  const warmItems = WARMUP_GENERAL.concat(day.warm === "upper" ? WARMUP_UPPER : WARMUP_LOWER);
-  const first = plan.find(p => EX[p.ex].compound);
-  const wc = checklistCard("Încălzire · 8–10 min", warmItems, draft.warm, saveDraft, { collapsed: true });
-  if (first) {
-    const sug = J2.suggest(first.ex, first, store.logs(), ph);
-    const w = parseFloat((draft.entries[first.ex] && draft.entries[first.ex][0] && draft.entries[first.ex][0].w) || sug.w) || 0;
-    const a = el("div", "accom");
-    const upd = () => {
-      const ww = parseFloat((draft.entries[first.ex] && draft.entries[first.ex][0] && draft.entries[first.ex][0].w) || sug.w) || 0;
-      a.innerHTML = `<b style="font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink3)">Acomodare · ${esc(EX[first.ex].name)}</b>` +
-        (ww ? J2.accom(ww, EX[first.ex].inc).map(s => `<span class="wu-set">${fmtW(s.w)} kg × ${s.r}</span>`).join("") + "<span>apoi pauză completă → seriile de lucru</span>" : "<span>scrie greutatea de lucru la primul exercițiu și îți calculez seriile de acomodare</span>");
-    };
-    upd(); window._accomRefresh = upd;
-    const it = el("div", "cl-item"); it.style.display = "block"; it.appendChild(a);
-    wc.lastChild.appendChild(it);
-    void w;
-  }
-  v.appendChild(wc);
+  // Încălzirea: 5 elemente scurte; încălzirea specifică o fac seriile ușoare de la fiecare exercițiu
+  draft.wu = draft.wu || {};
+  v.appendChild(checklistCard("Încălzire · ~5 min", WARMUP, draft.warm, saveDraft, { collapsed: true, intro: "Scurtă, ca s-o faci de fiecare dată. La fiecare exercițiu urmează și seriile ușoare de încălzire." }));
   plan.forEach((p, i) => v.appendChild(exerciseCard(p, i, day, ph)));
-  v.appendChild(checklistCard("Răcire · 6–8 min", COOLDOWN, draft.cool, saveDraft, { collapsed: false, intro: "Întinderi statice 30–45 s, fără durere. Unde scrie „pe parte”, cronometrul pornește a doua parte singur." }));
+  v.appendChild(checklistCard("Răcire · ~4 min", COOLDOWN, draft.cool, saveDraft, { collapsed: false, intro: "Patru întinderi de 20–30 s, fără durere. Unde scrie „pe parte”, cronometrul pornește a doua parte singur." }));
   v.appendChild(kinetoCard(draft.kineto));
   v.appendChild(summaryCard());
 }
@@ -236,7 +221,7 @@ function exerciseCard(p, idx, day, ph) {
   const head = el("div", "ex-head");
   head.innerHTML = `<span class="ex-num">${idx + 1}</span>
     <div class="ex-title"><h3>${esc(ex.name)}</h3>
-      <p class="ex-target"><b>${sug.sets} ${sug.sets === 1 ? "serie" : "serii"}</b> × ${reps} ${unitLabel(ex)}${ex.perSide ? "/parte" : ""} · RPE ${ph.rpe} · pauză ${rest >= 120 ? "2–3 min" : rest + " s"}</p></div>`;
+      <p class="ex-target"><b>${sug.sets} ${sug.sets === 1 ? "serie" : "serii"}</b> × ${reps} ${unitLabel(ex)}${ex.perSide ? "/parte" : ""} · RPE ${J2.rpeFor(ex, ph)} · pauză ${rest >= 120 ? "~2 min" : rest + " s"}</p></div>`;
   const vb = el("button", "btn-video", `<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>Demo`);
   vb.addEventListener("click", () => openVideo(ex.video, ex.name));
   head.appendChild(vb);
@@ -250,6 +235,29 @@ function exerciseCard(p, idx, day, ph) {
   card.appendChild(el("span", "ex-suggest " + sug.dir, (sug.dir === "up" ? "▲ " : sug.dir === "down" ? "▼ " : "") + esc(sug.text)));
 
   const setsBox = el("div", "sets");
+  // seriile de încălzire (greutate mai mică), calculate din greutatea primei serii de lucru
+  const isFirst = day.kind === "forta" && idx === 0;
+  const wuBox = el("div", "wu-box");
+  const drawWu = () => {
+    wuBox.innerHTML = "";
+    const w = parseFloat((sets[0] && sets[0].w) || sug.w) || 0;
+    const wus = J2.warmupSets(p.ex, w, isFirst);
+    if (!wus.length || ph.deload && !isFirst) return;
+    const state = draft.wu[p.ex] = draft.wu[p.ex] || [];
+    wuBox.appendChild(el("div", "wu-hd", "Încălzire · greutate mai mică, departe de efort"));
+    wus.forEach((ws, wi) => {
+      const r = el("div", "wu-row" + (state[wi] ? " done" : ""));
+      r.innerHTML = `<span class="s-idx">Î${wus.length > 1 ? wi + 1 : ""}</span><span class="wu-txt">${ws.w !== "" ? `<b>${fmtW(ws.w)} kg</b> × ${ws.r}` : `${ws.p} % din greutatea de lucru × ${ws.r}`}<small>${ws.w !== "" ? ws.p + " %" : "scrie greutatea la seria 1"}</small></span>`;
+      const b = el("button", "btn-set"); b.setAttribute("aria-label", "Bifează seria de încălzire " + (wi + 1));
+      b.innerHTML = `<svg viewBox="0 0 24 24"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg>`;
+      b.addEventListener("click", () => { state[wi] = !state[wi]; r.classList.toggle("done", !!state[wi]); saveDraft(); if (state[wi] && wi === wus.length - 1) startRest(60, `Urmează: ${ex.name}, seria 1 de lucru`); });
+      r.appendChild(b);
+      wuBox.appendChild(r);
+    });
+  };
+  drawWu();
+  (window._wuRefresh = window._wuRefresh || {})[p.ex] = drawWu;
+  setsBox.appendChild(wuBox);
   setsBox.appendChild(el("div", "set-hd", `<span>#</span><span>kg</span><span>${unitLabel(ex)}</span><span>RPE</span><span></span>`));
   sets.forEach((s, si) => setsBox.appendChild(setRow(p, si, sug)));
   card.appendChild(setsBox);
@@ -270,9 +278,9 @@ function setRow(p, si, sug) {
   row.innerHTML = `<span class="s-idx">${si + 1}</span>
     <div class="num-field"><input type="text" inputmode="decimal" placeholder="${sug.w !== "" ? fmtW(sug.w) : (ex.bodyweight ? "corp" : "kg")}" value="${s.w !== "" ? fmtW(s.w) : ""}" aria-label="Greutate seria ${si + 1}"><span class="unit">kg</span></div>
     <div class="num-field"><input type="text" inputmode="numeric" placeholder="${sug.r || ""}" value="${s.r || ""}" aria-label="${unitLabel(ex)} seria ${si + 1}"><span class="unit">${unitLabel(ex)}</span></div>
-    <div class="num-field"><input type="text" inputmode="decimal" placeholder="${J2.phase(draft.week).rpe}" value="${s.rpe || ""}" aria-label="RPE seria ${si + 1}"><span class="unit">rpe</span></div>`;
+    <div class="num-field"><input type="text" inputmode="decimal" placeholder="${J2.rpeFor(ex, J2.phase(draft.week))}" value="${s.rpe || ""}" aria-label="RPE seria ${si + 1}"><span class="unit">rpe</span></div>`;
   const [wIn, rIn, eIn] = row.querySelectorAll("input");
-  wIn.addEventListener("input", () => { s.w = parseFloat(wIn.value.replace(",", ".")) || ""; saveDraft(); if (si === 0 && window._accomRefresh) window._accomRefresh(); });
+  wIn.addEventListener("input", () => { s.w = parseFloat(wIn.value.replace(",", ".")) || ""; saveDraft(); if (si === 0 && window._wuRefresh && window._wuRefresh[p.ex]) window._wuRefresh[p.ex](); });
   rIn.addEventListener("input", () => { s.r = parseInt(rIn.value) || ""; saveDraft(); });
   eIn.addEventListener("input", () => { const x = parseFloat(eIn.value.replace(",", ".")); s.rpe = x >= 6 && x <= 10 ? x : ""; saveDraft(); });
   const btn = el("button", "btn-set");
@@ -373,13 +381,13 @@ function renderCardio(v, day) {
   const ph = J2.phase(draft.week);
   v.appendChild(hrCard(z.z2, "Zonă 2 · puls țintă", `Karvonen: repaus ${settings.hrRest}, maxim ${settings.hrMax} · 60–70 % din rezerva de puls`));
   const kc = el("div", "card");
-  kc.appendChild(el("p", "small muted", "45–60 min pe bicicletă staționară, eliptică sau bandă cu înclinație 5–8 %. Nu alergare."));
+  kc.appendChild(el("p", "small muted", "30–40 min pe bicicletă staționară, eliptică sau bandă cu înclinație 5–8 %. Nu alergare: lovește articulațiile și concurează cel mai mult cu creșterea musculară."));
   kc.appendChild(cardioKindSeg([["bicicleta", "Bicicletă"], ["eliptica", "Eliptică"], ["banda", "Bandă înclinată"]]));
   v.appendChild(kc);
   draft.cardio.sw = draft.cardio.sw || { startedAt: null, elapsed: 0 };
-  stopwatch(v, draft.cardio.sw, saveDraft, { label: "Cronometru · țintă 45–60 min", target: 45 * 60, targetMsg: "45 de minute. Poți continua până la 60." });
+  stopwatch(v, draft.cardio.sw, saveDraft, { label: "Cronometru · țintă 30–40 min", target: 30 * 60, targetMsg: "30 de minute. Poți continua până la 40." });
   cardioInputs(v, "Minute în zonă 2");
-  v.appendChild(checklistCard("Mobilitate · 10–15 min", MOBILITY, draft.mob, saveDraft, { intro: ph.deload ? "Săptămână de deload: cardio doar zonă 2, mobilitatea rămâne." : "" }));
+  v.appendChild(checklistCard("Mobilitate · ~6 min", MOBILITY, draft.mob, saveDraft, { intro: ph.deload ? "Săptămână de deload: cardio doar zonă 2, mobilitatea rămâne." : "" }));
   v.appendChild(kinetoCard(draft.kineto));
 }
 
@@ -397,6 +405,7 @@ function renderIntervale(v, day) {
     v.appendChild(hrCard(z.int, "Intervale · puls țintă", `85–92 % din pulsul maxim ${settings.hrMax} · între ele, ușor`));
     const kc = el("div", "card");
     kc.appendChild(el("p", "small muted", "8 min încălzire progresivă, 4 × 4 min la puls țintă cu 3 min ușor între ele, 5 min răcire. Semnal sonor și vibrație la fiecare tranziție."));
+    kc.appendChild(el("p", "note warn", "Efort intens: dacă n-ai făcut un control cardiologic (EKG, ideal probă de efort) de când te antrenezi, fă-l înainte de intervale. Până atunci, azi faci 30 min în zona 2."));
     kc.appendChild(cardioKindSeg([["bicicleta", "Bicicletă"], ["eliptica", "Eliptică"], ["vaslit", "Vâslit"]]));
     kc.appendChild(el("p", "small muted", "Bicicleta dacă genunchiul e liniștit; altfel eliptică sau vâslit, cu priză neutră."));
     v.appendChild(kc);
@@ -404,7 +413,7 @@ function renderIntervale(v, day) {
     intervalRunner(v, INTERVAL_PLAN, draft.cardio.run, z, () => { draft.cardio.rounds = draft.cardio.run.rounds; saveDraft(); }, () => { draft.cardio.min = draft.cardio.min || Math.round(INTERVAL_PLAN.reduce((a, p) => a + p.t, 0) / 60); draft.cardio.zoneMin = draft.cardio.zoneMin || 16; saveDraft(); });
     cardioInputs(v, "Minute la puls țintă");
   }
-  v.appendChild(el("h2", "section-title", "Trunchi · 10 min"));
+  v.appendChild(el("h2", "section-title", "Trunchi · 5 min"));
   const plan = J2.effectivePlan(day.id, {}).map(p => ({ ...p, ex: draft.subsUsed[p.ex] || p.ex }));
   plan.forEach((p, i) => v.appendChild(exerciseCard(p, i, day, ph)));
   v.appendChild(summaryCard());
@@ -412,9 +421,9 @@ function renderIntervale(v, day) {
 
 /* ---- Odihnă activă ---- */
 function renderOdihna(v, day) {
-  v.appendChild(el("p", "note", "Plimbare 45–60 min, ritm de conversație. Opțional, mobilitatea de mai jos. Pașii îi notezi sus."));
+  v.appendChild(el("p", "note", "Plimbare 30–45 min, ritm de conversație. Fără forță azi: tendoanele și articulațiile se refac între ședințe. Opțional, mobilitatea de mai jos."));
   draft.cardio.sw = draft.cardio.sw || { startedAt: null, elapsed: 0 };
-  stopwatch(v, draft.cardio.sw, saveDraft, { label: "Plimbare · țintă 45–60 min", target: 45 * 60 });
+  stopwatch(v, draft.cardio.sw, saveDraft, { label: "Plimbare · țintă 30–45 min", target: 30 * 60 });
   cardioInputs(v, "Minute de mers");
   v.appendChild(checklistCard("Mobilitate (opțional)", MOBILITY, draft.mob, saveDraft, { collapsed: true }));
   v.appendChild(kinetoCard(draft.kineto));
@@ -457,10 +466,10 @@ function renderProgram() {
     <h3 style="font-family:var(--disp);font-size:24px;margin-top:2px">Săptămâna ${w} din 12 · ${esc(ph.label)}</h3>
     <p class="small muted">${esc(ph.desc)}</p>
     <div class="phase-grid">
-      <div class="ph ${w <= 4 ? "on" : ""}"><b>1–4</b>RPE 7<br>−1 serie la compuse</div>
-      <div class="ph ${w >= 5 && w <= 8 ? "on" : ""}"><b>5–8</b>RPE 8<br>serii complete</div>
-      <div class="ph ${w >= 9 && w <= 11 ? "on" : ""}"><b>9–11</b>RPE 8–9<br>serii complete</div>
-      <div class="ph ${w === 12 ? "on" : ""}"><b>12</b>Deload<br>½ serii, −30 %</div>
+      <div class="ph ${w <= 2 ? "on" : ""}"><b>1–2</b>Învățare<br>RPE 7 · izolări 8</div>
+      <div class="ph ${w >= 3 && w <= 5 ? "on" : ""}"><b>3–5</b>RPE 8<br>izolări 8–9</div>
+      <div class="ph ${w === 6 || w === 12 ? "on" : ""}"><b>6 · 12</b>Deload<br>½ serii, −30 %</div>
+      <div class="ph ${w >= 7 && w <= 11 ? "on" : ""}"><b>7–11</b>RPE 8–9<br>izolări 9</div>
     </div>`;
   const row = el("div", "btn-row");
   const bNew = el("button", "btn ghost", "Bloc nou din lunea asta");
@@ -484,7 +493,7 @@ function renderProgram() {
     const pid = J2.planDay(i, settings);
     const done = logs.find(l => l.date === d && l.kind !== "odihna");
     const c = el("div", "d" + (done ? " done" : "") + (pid === nextId && !done && d >= today ? " next" : ""));
-    c.innerHTML = `<b>${ZILE_SCURT[i]}</b><span class="k">${esc(done ? DAYS[done.dayId].name : DAYS[pid].name)}</span>`;
+    c.innerHTML = `<b>${ZILE_SCURT[i]}</b><span class="k">${esc(done ? dayName(done.dayId) : DAYS[pid].name)}</span>`;
     grid.appendChild(c);
   }
   wc.appendChild(grid);
@@ -520,29 +529,43 @@ function renderProgram() {
         r.appendChild(play);
         card.appendChild(r);
       }
-      if (d.kind === "forta") card.appendChild(el("p", "small muted", `Încălzire standard (generală + ${d.warm === "upper" ? "upper" : "lower"}) cu serii de acomodare la primul compus; răcire standard; kineto.`));
+      if (d.kind === "forta") card.appendChild(el("p", "small muted", "Încălzire de 5 min · o serie ușoară de încălzire la fiecare exercițiu (două la primul) · răcire de 4 min · kineto. În total ~55 min."));
     } else if (d.kind === "cardio") {
       const z = J2.zones(settings);
-      card.appendChild(el("p", "small", `45–60 min zonă 2 (<b>${z.z2[0]}–${z.z2[1]} bpm</b>) pe bicicletă, eliptică sau bandă înclinată 5–8 %. Apoi mobilitate 10–15 min și kineto.`));
+      card.appendChild(el("p", "small", `30–40 min zonă 2 (<b>${z.z2[0]}–${z.z2[1]} bpm</b>) pe bicicletă, eliptică sau bandă înclinată 5–8 %. Apoi mobilitate ~6 min și kineto.`));
     } else {
-      card.appendChild(el("p", "small", "Plimbare 45–60 min; mobilitate opțional. Zilnic: 8.000–10.000 de pași."));
+      card.appendChild(el("p", "small", "Plimbare 30–45 min; mobilitate opțional. Zilnic: 8.000–10.000 de pași."));
     }
     v.appendChild(card);
   }
 
   const mk = (title, items) => { v.appendChild(el("h2", "section-title", title)); const c = el("div", "card"); for (const it of items) c.appendChild(el("div", "rule-item", `<b>${esc(it.title)}</b><p>${esc(it.body)}</p>`)); v.appendChild(c); };
+  mk("De ce așa", [
+    { title: "Puține exerciții, făcute bine", body: "5 exerciții pe ședință, 3 ședințe pe săptămână: fiecare mușchi lucrează de 2–3 ori, cu ~6–10 serii grele pe săptămână. La început, asta e destul pentru creștere; mai mult adaugă oboseală și risc la tendoane, nu mușchi." },
+    { title: "Tendoanele se adaptează mai încet decât mușchii", body: "De aceea: o zi liberă între ședințele de forță, greutăți moderate (8–15 repetări), aparate și gantere cu priză neutră, coborâre controlată, amplitudine fără durere. Forța crește repede în primele luni; tendonul are nevoie de timp, așa că greutatea urcă în pași mici." },
+    { title: "Serii de încălzire la fiecare exercițiu", body: "Înainte de seriile de lucru: o serie ușoară (50–60 % × 6–10), la primul exercițiu două (50 % × 10, 75 % × 5). Pregătesc articulația și verifici tehnica. Nu intră în statistici." },
+    { title: "Efortul contează pentru mușchi", body: "Seriile de lucru trebuie să fie grele: la compuse, 2–3 repetări în rezervă (RPE 7–8); la izolări, 1–2 (RPE 8–9). Prea ușor nu crește mușchiul; eșecul total pe compuse nu adaugă mult și crește riscul." },
+    { title: "Cardio, cât trebuie", body: "Zona 2 de 30–40 min și intervalele o dată pe săptămână, plus mers: inima rămâne sănătoasă fără să concureze cu creșterea musculară (cardio-ul lung și des o poate frâna). Bicicleta și eliptica, nu alergarea." }
+  ]);
+  mk("Ca să crească mușchiul (în afara sălii)", [
+    { title: "Mănânci puțin peste nevoie", body: "În deficit caloric (slăbire) mușchiul crește greu, mai ales la început de drum și odată cu vârsta. Pentru masă musculară: un mic surplus, ~200–300 kcal pe zi peste ce menține greutatea. Greutatea corporală ar trebui să urce încet, ~0,25 kg pe săptămână; dacă scade, mănânci prea puțin." },
+    { title: "Proteină 1,6–2 g pe kg corp, zilnic", body: "Peste ~1,6 g/kg beneficiul se aplatizează; cu vârsta, corpul răspunde mai slab, deci ține-te spre capătul de sus. Împărțită în 3–4 mese, câte 30–40 g." },
+    { title: "Somn 7–9 ore", body: "Refacerea și creșterea se întâmplă între ședințe." },
+    { title: "Cum vezi dacă ai crescut", body: "Cântarul cu bioimpedanță greșește ușor cu 1–2 kg de masă musculară de la o zi la alta (apă, mâncare, ora). Urmărește greutățile din aplicație (urcă = mușchiul lucrează), talia, circumferința brațului și a coapsei o dată la 4 săptămâni, poze. Judeci pe 8–12 săptămâni, nu pe două." }
+  ]);
   mk("Parametrii de forță", [
-    { title: "Serii și repetări", body: "Numărul din listă, la RPE-ul blocului. Niciodată la eșec pe compuse. Excentric controlat 2–3 s, fără smucituri." },
-    { title: "Progresie dublă", body: "Când toate seriile ating capătul de sus al intervalului la RPE ≤ 9, aplicația propune +2,5 % (sau cel mai mic increment: 2,5 kg la bară și aparat, 1–2 kg la gantere). Dacă o serie nu atinge capătul de jos, propune −5 %." },
-    { title: "Pauze", body: "2–3 min la compuse, 60–90 s la izolare, 45 s la trunchi. Cronometrul pornește singur la bifarea seriei." },
+    { title: "Serii și repetări", body: "Numărul din listă, la RPE-ul blocului (compusele și izolările au RPE diferit). Niciodată la eșec pe compuse. Excentric controlat 2–3 s, fără smucituri." },
+    { title: "Progresie dublă", body: "Când toate seriile ating capătul de sus al intervalului, iar RPE-ul notat nu trece de cel al fazei, aplicația propune +2,5 % (sau cel mai mic increment: 2,5 kg la bară și aparat, 1–2 kg la gantere). Fără RPE notat, greutatea nu urcă. Dacă o serie nu atinge capătul de jos, propune −5 %." },
+    { title: "Pauze", body: "~2 min la compuse, 60–90 s la izolare, 45 s la trunchi, 1 min după seria de încălzire. Cronometrul pornește singur la bifarea seriei." },
     { title: "Durere", body: "0–3 din 10 e în regulă. La 4 sau mai mult, aplicația propune înlocuitorul din tabel, îl notează și îl ține ca preferință." }
   ]);
   mk("Periodizarea (bloc de 12 săptămâni)", [
-    { title: "Săpt. 1–4 · reacomodare", body: "RPE 7, o serie mai puțin la compuse." },
-    { title: "Săpt. 5–8", body: "RPE 8, seriile complete." },
-    { title: "Săpt. 9–11", body: "RPE 8–9, seriile complete." },
+    { title: "Săpt. 1–2 · învățare", body: "Compuse RPE 7, izolări RPE 8. Seriile complete; înveți mișcarea și greutatea potrivită." },
+    { title: "Săpt. 3–5 · acumulare", body: "Compuse RPE 8, izolări RPE 8–9." },
+    { title: "Săpt. 6 · deload la jumătate", body: "Jumătate din serii, −30 % greutate: tendoanele și articulațiile prind din urmă mușchiul." },
+    { title: "Săpt. 7–11 · creștere", body: "Compuse RPE 8–9, izolări RPE 9." },
     { title: "Săpt. 12 · deload", body: "Jumătate din serii, −30 % greutate, cardio doar zonă 2. Apoi blocul se reia cu greutăți noi." },
-    { title: "Repere", body: `Greutate corporală zilnic (opțional), talie la ${settings.taliaDays} zile cu protocol fix, proteină zilnic (bifă), pași (opțional). Țintă săptămânală: 10–20 de serii pe grupă, ≥150 min cardio în zonă.` }
+    { title: "Repere", body: `Greutate corporală zilnic (opțional), talie la ${settings.taliaDays} zile cu protocol fix, proteină zilnic (bifă), pași (opțional). Țintă săptămânală: ~6–12 serii grele pe grupă, ≥150 min de mișcare în zonă (cardio și mers).` }
   ]);
 }
 
@@ -552,7 +575,8 @@ function renderExercitii() {
   const v = $("#view-exercitii");
   v.innerHTML = "";
   const seg = el("div", "seg"); seg.style.gridTemplateColumns = "repeat(5,1fr)";
-  for (const [k, l] of [["all", "Toate"], ["upperA", "Upper A"], ["lowerA", "Lower A"], ["upperB", "Upper B"], ["lowerB", "Lower B"]]) {
+  seg.style.gridTemplateColumns = "repeat(4,1fr)";
+  for (const [k, l] of [["all", "Toate"], ["fullA", "Full A"], ["fullB", "Full B"], ["fullC", "Full C"]]) {
     const b = el("button", exFilter === k ? "on" : "", l);
     b.addEventListener("click", () => { exFilter = k; renderExercitii(); });
     seg.appendChild(b);
@@ -560,7 +584,8 @@ function renderExercitii() {
   v.appendChild(seg);
   const subs = store.subs();
   const listed = new Set();
-  const dayIds = exFilter === "all" ? ["upperA", "lowerA", "upperB", "lowerB", "intervals"] : [exFilter];
+  if (!DAYS[exFilter] && exFilter !== "all") exFilter = "all";
+  const dayIds = exFilter === "all" ? ["fullA", "fullB", "fullC", "intervals"] : [exFilter];
   for (const id of dayIds) {
     const d = DAYS[id];
     v.appendChild(el("h2", "section-title", d.name + (d.kind === "intervale" ? " · trunchi" : "")));
@@ -575,7 +600,7 @@ function renderExercitii() {
     for (const id of Object.keys(EX)) if (EX[id].sub) v.appendChild(exerciseDetails(id, null, subs));
     const rc = el("div", "card"); rc.innerHTML = `<b>Reguli generale de înlocuire</b><ul class="cues">${SUBS_REGULI.map(r => `<li>${esc(r)}</li>`).join("")}</ul>`;
     v.appendChild(rc);
-    const lists = [["Încălzire · generală", WARMUP_GENERAL], ["Încălzire · upper", WARMUP_UPPER], ["Încălzire · lower", WARMUP_LOWER], ["Răcire", COOLDOWN], ["Mobilitate", MOBILITY]];
+    const lists = [["Încălzire", WARMUP], ["Răcire", COOLDOWN], ["Mobilitate", MOBILITY]];
     for (const [t, items] of lists) {
       v.appendChild(el("h2", "section-title", t));
       const c = el("div", "card");
@@ -634,7 +659,7 @@ function renderProgres() {
   const thisWeek = logs.filter(l => l.date >= monday && l.kind !== "odihna").length;
   const stats = el("div", "stat-row");
   stats.innerHTML = `<div class="card stat-tile"><div class="v">${logs.filter(l => l.source !== "v1").length}</div><div class="l">ședințe v2</div></div>
-    <div class="card stat-tile"><div class="v">${thisWeek}/6</div><div class="l">săptămâna asta</div></div>
+    <div class="card stat-tile"><div class="v">${thisWeek}/${J2.plannedPerWeek()}</div><div class="l">săptămâna asta</div></div>
     <div class="card stat-tile"><div class="v">${J2.weeklyCardio(logs, monday).zone}</div><div class="l">min cardio în zonă</div></div>`;
   v.appendChild(stats);
   if (!logs.length) { v.appendChild(el("div", "empty", "Încă nu ai ședințe salvate. Termină prima și progresul apare aici.")); return; }
@@ -667,14 +692,16 @@ function renderProgres() {
   } else v.appendChild(el("p", "empty", "Nicio serie cu greutate încă."));
 
   // serii pe grupă
-  v.appendChild(el("h2", "section-title", "Serii pe grupă · săptămâna asta (țintă 10–20)"));
+  v.appendChild(el("h2", "section-title", "Serii pe grupă · săptămâna asta"));
   const ws = J2.weeklySets(logs, monday);
   const bc = el("div", "card bars");
   for (const [g, lbl] of Object.entries(GRUPE)) {
     const n = Math.round(ws[g] * 2) / 2, pct = Math.min(100, n / 25 * 100);
-    bc.innerHTML += `<div class="bar"><span>${lbl}</span><div class="track"><div class="band" style="left:${10 / 25 * 100}%;width:${10 / 25 * 100}%"></div><div class="fill ${n >= 10 && n <= 20 ? "ok" : n > 20 ? "hi" : ""}" style="width:${pct}%"></div></div><span class="v">${fmtW(n)}</span></div>`;
+    if (g === "gambe" && !n) continue;
+    const mic = TINTE.mici.includes(g), lo = mic ? TINTE.miciLow : TINTE.setsLow, hi = mic ? TINTE.miciHigh : TINTE.setsHigh;
+    bc.innerHTML += `<div class="bar"><span>${lbl}</span><div class="track"><div class="band" style="left:${lo / 25 * 100}%;width:${(hi - lo) / 25 * 100}%"></div><div class="fill ${n >= lo && n <= hi ? "ok" : n > hi ? "hi" : ""}" style="width:${pct}%"></div></div><span class="v">${fmtW(n)}</span></div>`;
   }
-  bc.appendChild(el("p", "small muted", "O serie contează 1 la grupa principală și 0,5 la cea secundară. Banda verde = 10–20."));
+  bc.appendChild(el("p", "small muted", `O serie de lucru contează 1 la grupa principală și 0,5 la cea secundară; seriile de încălzire nu se numără. Banda verde: ${TINTE.setsLow}–${TINTE.setsHigh} la grupele mari, ${TINTE.miciLow}–${TINTE.miciHigh} la umeri, brațe și trunchi (primesc și lucru indirect din compuse). Destul pentru creștere la început.`));
   v.appendChild(bc);
 
   // cardio
@@ -705,7 +732,7 @@ function renderProgres() {
   v.appendChild(wcard);
 
   // aderență
-  v.appendChild(el("h2", "section-title", "Aderență · ședințe făcute din 6 planificate"));
+  v.appendChild(el("h2", "section-title", `Aderență · ședințe făcute din ${J2.plannedPerWeek()} planificate`));
   const ad = J2.adherence(logs, 8, today);
   const ac = el("div", "card");
   const grid = el("div", "adh");
@@ -837,7 +864,7 @@ function renderUnelte() {
   v.appendChild(vc);
 
   const about = el("div", "card");
-  about.innerHTML = `<p class="small muted">Jacked v2, programul „Recomp 4+2”. Aplicație personală, fără server și fără analytics: datele rămân pe telefon (localStorage). Clipurile demo sunt embed-uri YouTube din clipuri publice, cu link la sursă. <a href="../">Deschide v1</a>.</p>`;
+  about.innerHTML = `<p class="small muted">Jacked v2, programul „Bază 3+2”: 3 zile de forță full-body și 2 de cardio. Aplicație personală, fără server și fără analytics: datele rămân pe telefon (localStorage). Clipurile demo sunt embed-uri YouTube din clipuri publice, cu link la sursă. <a href="../">Deschide v1</a>.</p>`;
   v.appendChild(about);
 }
 

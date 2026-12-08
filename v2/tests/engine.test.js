@@ -12,7 +12,7 @@ load("data.js"); load("videos.js"); load("engine.js");
 const J2 = vm.runInThisContext("J2");
 const DAYS = vm.runInThisContext("DAYS"), EX = vm.runInThisContext("EX");
 const VIDEO = vm.runInThisContext("VIDEO"), SUBS = vm.runInThisContext("SUBS");
-const WARMUP_GENERAL = vm.runInThisContext("WARMUP_GENERAL"), WARMUP_UPPER = vm.runInThisContext("WARMUP_UPPER"), WARMUP_LOWER = vm.runInThisContext("WARMUP_LOWER");
+const WARMUP = vm.runInThisContext("WARMUP"), WEEK = vm.runInThisContext("WEEK");
 const COOLDOWN = vm.runInThisContext("COOLDOWN"), MOBILITY = vm.runInThisContext("MOBILITY");
 
 const memStorage = () => { const m = {}; return { getItem: k => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); }, removeItem: k => { delete m[k]; } }; };
@@ -32,15 +32,50 @@ test("datele: fiecare exercițiu are indicații, siguranță, grupă și clip; �
     assert.ok(VIDEO[ex.video], id + " video " + ex.video);
   }
   for (const [id, list] of Object.entries(SUBS)) { assert.ok(EX[id], id); for (const s of list) assert.ok(EX[s], id + " → " + s); }
-  for (const d of ["upperA", "lowerA", "upperB", "lowerB"]) for (const p of DAYS[d].plan) assert.ok(EX[p.ex], d + " " + p.ex);
+  for (const d of ["fullA", "fullB", "fullC", "upperA", "lowerA", "upperB", "lowerB"]) for (const p of DAYS[d].plan) assert.ok(EX[p.ex], d + " " + p.ex);
+  for (const id of WEEK) assert.ok(DAYS[id] && !DAYS[id].legacy, "săptămâna: " + id);
+  assert.equal(new Set(WEEK).size, 7, "zilele din săptămână au id-uri unice (cursorul folosește indexOf)");
   for (const p of DAYS.intervals.core) assert.ok(EX[p.ex]);
-  for (const it of [...WARMUP_GENERAL, ...WARMUP_UPPER, ...WARMUP_LOWER, ...COOLDOWN, ...MOBILITY]) if (it.video) assert.ok(VIDEO[it.video], it.id + " video " + it.video);
+  for (const it of [...WARMUP, ...COOLDOWN, ...MOBILITY]) if (it.video) assert.ok(VIDEO[it.video], it.id + " video " + it.video);
   for (const [k, v] of Object.entries(VIDEO)) { assert.match(v.id, /^[\w-]{11}$/, k); if (v.end) assert.ok(v.end > (v.start || 0), k + " end"); }
 });
 
-test("seriile planificate pe zi se potrivesc cu programul", () => {
+test("programul Bază 3+2: 5 exerciții pe zi, 13–14 serii, încălzire și răcire scurte", () => {
   const n = d => DAYS[d].plan.reduce((a, p) => a + p.sets, 0);
-  assert.equal(n("upperA"), 18); assert.equal(n("lowerA"), 20); assert.equal(n("upperB"), 17); assert.equal(n("lowerB"), 22);
+  for (const d of ["fullA", "fullB", "fullC"]) assert.equal(DAYS[d].plan.length, 5, d);
+  assert.equal(n("fullA"), 14); assert.equal(n("fullB"), 13); assert.equal(n("fullC"), 14);
+  assert.ok(WARMUP.length <= 5); assert.ok(COOLDOWN.length <= 4); assert.ok(MOBILITY.length <= 4);
+  assert.equal(DAYS.intervals.core.length, 2);
+  assert.equal(J2.plannedPerWeek(), 5);
+  // nicio grupă mare peste 12 serii de lucru pe săptămână, niciuna sub 3
+  const logs = [];
+  for (const [i, d] of ["fullA", "fullB", "fullC"].entries()) { const dr = J2.newDraft(d, J2.addDays(TODAY, 2 * i), settingsFor(5), logs, {}); fillAll(dr, 20, 10, 8); J2.finish(dr, logs); }
+  const ws = J2.weeklySets(logs, J2.mondayOf(TODAY));
+  for (const g of ["piept", "spate", "umeri", "cvadriceps", "femurali", "fesieri", "triceps", "biceps"]) assert.ok(ws[g] >= 3 && ws[g] <= 12, g + " " + ws[g]);
+});
+
+test("seriile de încălzire: două la primul exercițiu, una la celelalte, niciuna la trunchi", () => {
+  assert.deepEqual(J2.warmupSets("leg-press-high", 100, true).map(s => [s.w, s.r]), [[50, 10], [75, 5]]);
+  assert.deepEqual(J2.warmupSets("machine-chest-press", 40, false).map(s => [s.w, s.r]), [[25, 6]]); // 24 → 25 la increment 2,5
+  assert.deepEqual(J2.warmupSets("cable-lat-raise-1", 8, false).map(s => [s.w, s.r]), [[4, 10]]);
+  assert.equal(J2.warmupSets("dead-bug", 0, false).length, 0);
+  assert.equal(J2.warmupSets("side-plank", 0, false).length, 0);
+  assert.equal(J2.warmupSets("inc-db-press", "", true)[0].w, ""); // fără greutate de lucru: doar procentul
+  // seriile de încălzire nu intră în statistici și nici în progresie
+  fresh();
+  const d = J2.newDraft("fullA", TODAY, settingsFor(3), [], {});
+  d.wu["leg-press-high"] = [true, true];
+  fillAll(d, 100, 12, 8);
+  const logs = []; const { entry } = J2.finish(d, logs);
+  assert.equal(entry.wuDone, 2); assert.equal(entry.sets, 14);
+  assert.equal(J2.suggest("leg-press-high", DAYS.fullA.plan[0], logs, J2.phase(3)).dir, "up");
+});
+
+test("RPE diferit pentru compuse și izolări", () => {
+  const ph = J2.phase(4);
+  assert.equal(J2.rpeFor(EX["leg-press-high"], ph), "8");
+  assert.equal(J2.rpeFor(EX["cable-lat-raise-1"], ph), "8–9");
+  assert.equal(J2.rpeFor(EX["dead-bug"], ph), "8");
 });
 
 test("zonele de puls (Karvonen) cu valorile implicite", () => {
@@ -55,25 +90,31 @@ test("blocul și fazele", () => {
   assert.equal(J2.blockWeek(J2.addDays(TODAY, 7 * 11), s), 12);
   assert.equal(J2.blockWeek(J2.addDays(TODAY, 84), s), 1);
   assert.equal(J2.blockNumber(J2.addDays(TODAY, 84), s), 2);
-  assert.equal(J2.phase(1).compoundMinus, 1); assert.equal(J2.phase(5).rpe, "8"); assert.equal(J2.phase(10).rpe, "8–9"); assert.ok(J2.phase(12).deload);
+  assert.equal(J2.phase(1).compoundMinus, 0); assert.equal(J2.phase(1).rpe, "7"); assert.equal(J2.phase(5).rpe, "8"); assert.equal(J2.phase(10).rpe, "8–9"); assert.ok(J2.phase(12).deload);
 });
 
-test("Upper A, săptămâna 1: ciornă, serii −1 la compuse, finalizare, progresie în sus", () => {
+test("Full A, săptămâna 1: ciornă cu seriile complete, finalizare, progresie în sus", () => {
   fresh();
   const s = settingsFor(1);
-  const d = J2.newDraft("upperA", TODAY, s, [], {});
-  assert.equal(Object.keys(d.entries).length, 7);
-  assert.equal(d.entries["inc-db-press"].length, 2); // 3 − 1 la compus
-  assert.equal(d.entries["cable-lat-raise-1"].length, 2);
-  fillAll(d, 20, 10, 8); // la capătul de sus pentru presa înclinată (6–10)
+  const d = J2.newDraft("fullA", TODAY, s, [], {});
+  assert.equal(Object.keys(d.entries).length, 5);
+  assert.equal(d.entries["inc-db-press"].length, 3); // fără −1 la compuse
+  assert.equal(d.entries["cable-lat-raise-1"].length, 3);
+  fillAll(d, 20, 12, 7); // la capătul de sus pentru presa înclinată (8–12), RPE 7 = cel al fazei
   const logs = [];
   const { entry, prs } = J2.finish(d, logs);
   assert.equal(logs.length, 1); assert.equal(entry.sets, 14); assert.ok(entry.tonnage > 0); assert.ok(prs.includes("inc-db-press"));
-  const sug = J2.suggest("inc-db-press", DAYS.upperA.plan[0], logs, J2.phase(1));
+  const sug = J2.suggest("inc-db-press", DAYS.fullA.plan[1], logs, J2.phase(1));
   assert.equal(sug.dir, "up"); assert.equal(sug.w, 22); // +2,5 % e sub increment → cel puțin +2 kg
-  const sug2 = J2.suggest("cs-row-neutral", DAYS.upperA.plan[1], logs, J2.phase(1));
-  assert.equal(sug2.dir, "same"); // interval 8–12, făcute 10 → aceeași greutate, țintă 11
-  assert.equal(sug2.r, 11);
+  const sug2 = J2.suggest("leg-curl-seated", DAYS.fullA.plan[3], logs, J2.phase(1));
+  assert.equal(sug2.dir, "same"); // interval 10–15, făcute 12 → aceeași greutate, țintă 13
+  assert.equal(sug2.r, 13);
+});
+
+test("istoricul vechi (Upper A) rămâne lizibil, dar nu mai e în săptămână", () => {
+  assert.ok(DAYS.upperA.legacy); assert.ok(!WEEK.includes("upperA"));
+  const d = J2.newDraft("upperA", TODAY, settingsFor(1), [], {});
+  assert.equal(Object.keys(d.entries).length, 7);
 });
 
 test("Lower A: o serie sub capătul de jos → −5 %; seriile de acomodare", () => {
@@ -87,8 +128,8 @@ test("Lower A: o serie sub capătul de jos → −5 %; seriile de acomodare", ()
   const sug = J2.suggest("leg-press-high", DAYS.lowerA.plan[0], logs, J2.phase(5));
   assert.equal(sug.dir, "down"); assert.equal(sug.w, 95);
   const acc = J2.accom(95, 5);
-  assert.deepEqual(acc.map(a => a.w), [50, 65, 80]);
-  assert.deepEqual(acc.map(a => a.r), [8, 5, 2]);
+  assert.deepEqual(acc.map(a => a.w), [50, 70]);
+  assert.deepEqual(acc.map(a => a.r), [10, 5]);
 });
 
 test("deload: jumătate din serii, −30 %, iar după deload se pornește de la ultima ședință normală", () => {
@@ -103,7 +144,7 @@ test("deload: jumătate din serii, −30 %, iar după deload se pornește de la 
   const sug = J2.suggest("cs-row-neutral", DAYS.upperA.plan[1], logs, J2.phase(12));
   assert.equal(sug.dir, "deload"); assert.equal(sug.w, 27.5); // 40 × 0,7 = 28 → 27,5 la increment de 2,5
   fillAll(d2, 27.5, 8, 6); J2.finish(d2, logs);
-  const sug1 = J2.suggest("cs-row-neutral", DAYS.upperA.plan[1], logs, J2.phase(1));
+  const sug1 = J2.suggest("cs-row-neutral", DAYS.upperA.plan[1], logs, J2.phase(4)); // RPE 8 e în limita fazei 3–5
   assert.equal(sug1.dir, "up"); assert.equal(sug1.w, 42.5); // de la 40, deload-ul e sărit
 });
 
@@ -114,9 +155,9 @@ test("zonă 2 și intervale: ciornă, finalizare, minute pe săptămână", () =
   assert.ok(z.cardio); z.cardio.min = 50; z.cardio.zoneMin = 45; z.cardio.kind = "bicicleta";
   assert.ok(J2.hasProgress(z)); J2.finish(z, logs);
   const i = J2.newDraft("intervals", J2.addDays(TODAY, 5), settingsFor(2), logs, {});
-  assert.equal(Object.keys(i.entries).length, 4);
+  assert.equal(Object.keys(i.entries).length, 2);
   i.cardio.min = 38; i.cardio.zoneMin = 16; i.cardio.rounds = 4;
-  for (const s of i.entries["bird-dog"]) { s.r = 8; s.done = true; }
+  for (const s of i.entries["dead-bug"]) { s.r = 8; s.done = true; }
   J2.finish(i, logs);
   const c = J2.weeklyCardio(logs, J2.mondayOf(TODAY));
   assert.equal(c.zone, 61); assert.equal(c.total, 88);
@@ -137,13 +178,14 @@ test("durere ≥ 4: înlocuirea în ciornă și preferința salvată", () => {
 
 test("programul: ședința sărită se decalează; ziua de start mută maparea", () => {
   fresh();
-  assert.equal(J2.nextDayId(J2.store.sched()), "upperA");
-  J2.advanceCursor("upperA"); assert.equal(J2.nextDayId(J2.store.sched()), "lowerA");
-  J2.advanceCursor("rest"); assert.equal(J2.nextDayId(J2.store.sched()), "upperA");
-  J2.setCursor("upperB"); assert.equal(J2.nextDayId(J2.store.sched()), "upperB");
-  assert.equal(J2.planDay(0, { startDay: 0 }), "upperA");
+  assert.equal(J2.nextDayId(J2.store.sched()), "fullA");
+  J2.advanceCursor("fullA"); assert.equal(J2.nextDayId(J2.store.sched()), "cardioZ2");
+  J2.advanceCursor("walk"); assert.equal(J2.nextDayId(J2.store.sched()), "fullC");
+  J2.advanceCursor("rest"); assert.equal(J2.nextDayId(J2.store.sched()), "fullA");
+  J2.setCursor("fullB"); assert.equal(J2.nextDayId(J2.store.sched()), "fullB");
+  assert.equal(J2.planDay(0, { startDay: 0 }), "fullA");
   assert.equal(J2.planDay(0, { startDay: 1 }), "rest");
-  assert.equal(J2.planDay(1, { startDay: 1 }), "upperA");
+  assert.equal(J2.planDay(1, { startDay: 1 }), "fullA");
 });
 
 test("export și import complet", () => {
@@ -192,4 +234,20 @@ test("talia: memento la 14 zile", () => {
   J2.logTalie("2026-11-10", 90);
   assert.equal(J2.talieDue(J2.store.body(), J2.DEFAULT_SETTINGS, TODAY).due, false);
   assert.equal(J2.talieDue(J2.store.body(), J2.DEFAULT_SETTINGS, "2026-11-24").due, true);
+});
+
+test("progresia: fără RPE notat sau peste RPE-ul fazei greutatea nu urcă; la urcare ținta revine la capătul de jos", () => {
+  const plan = DAYS.fullA.plan[1]; // presa înclinată, 3 × 8–12, compus
+  const log = rpe => [{ date: "2026-11-20", entries: { "inc-db-press": [1, 2, 3].map(() => ({ w: 20, r: 12, rpe, done: true })) } }];
+  const fara = J2.suggest("inc-db-press", plan, log(""), J2.phase(1));
+  assert.equal(fara.dir, "same"); assert.equal(fara.w, 20); assert.match(fara.text, /Notează RPE/);
+  const greu = J2.suggest("inc-db-press", plan, log(9), J2.phase(1)); // faza 1: maxim 7 la compuse
+  assert.equal(greu.dir, "same"); assert.equal(greu.w, 20);
+  const ok = J2.suggest("inc-db-press", plan, log(8), J2.phase(4)); // faza 3–5: maxim 8
+  assert.equal(ok.dir, "up"); assert.equal(ok.w, 22); assert.equal(ok.r, 8);
+  // izolările au voie mai aproape de eșec
+  const iso = J2.suggest("cable-lat-raise-1", DAYS.fullA.plan[4], [{ date: "2026-11-20", entries: { "cable-lat-raise-1": [1, 2, 3].map(() => ({ w: 8, r: 15, rpe: 9, done: true })) } }], J2.phase(4));
+  assert.equal(iso.dir, "up");
+  // deload și în săptămâna 6
+  assert.ok(J2.phase(6).deload); assert.ok(!J2.phase(7).deload); assert.ok(J2.phase(12).deload);
 });

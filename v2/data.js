@@ -1,20 +1,60 @@
-/* JACKED v2 — programul „Recomp 4+2”: date statice (program, exerciții, încălzire, răcire,
+/* JACKED v2 — programul „Bază 3+2” (din 08.12.2026; înainte „Recomp 4+2”): date statice (program, exerciții, încălzire, răcire,
    mobilitate, tabel de înlocuire). Indicațiile tehnice sunt text original, scris pentru aplicație.
    Etichetele de siguranță sunt generice („priză neutră”, „variantă prietenoasă cu genunchiul”). */
 "use strict";
 
 /* ===== Săptămâna ===== */
-const WEEK = ["upperA", "lowerA", "cardioZ2", "upperB", "lowerB", "intervals", "rest"];
+/* 3 zile de forță full-body cu câte 5 exerciții (fiecare mușchi de 2–3 ori pe săptămână, câte o zi
+   liberă între ele pentru tendoane și articulații), o zi de cardio ușor, o zi de intervale, 2 zile de mers. */
+const WEEK = ["fullA", "cardioZ2", "fullB", "walk", "fullC", "intervals", "rest"];
 const ZILE = ["Luni", "Marți", "Miercuri", "Joi", "Vineri", "Sâmbătă", "Duminică"];
 const ZILE_SCURT = ["L", "Ma", "Mi", "J", "V", "S", "D"];
 
 /* Pauze (secunde) după tipul exercițiului */
-const REST = { compound: 150, iso: 75, core: 45 };
+const REST = { compound: 120, iso: 75, core: 45 };
 
 /* ===== Zilele ===== */
 const DAYS = {
+  fullA: {
+    id: "fullA", name: "Full A", sub: "Presă picioare · împins înclinat · ramat", kind: "forta", color: "#C43A2F",
+    grad: "linear-gradient(150deg,#D94A3F,#96231C)",
+    plan: [
+      { ex: "leg-press-high", sets: 3, repLow: 8, repHigh: 12 },
+      { ex: "inc-db-press", sets: 3, repLow: 8, repHigh: 12 },
+      { ex: "cs-row-neutral", sets: 3, repLow: 8, repHigh: 12 },
+      { ex: "leg-curl-seated", sets: 2, repLow: 10, repHigh: 15 },
+      { ex: "cable-lat-raise-1", sets: 3, repLow: 12, repHigh: 15 }
+    ]
+  },
+  fullB: {
+    id: "fullB", name: "Full B", sub: "RDL · presă piept · helcometru", kind: "forta", color: "#2456A6",
+    grad: "linear-gradient(150deg,#3A6FC8,#1C3F82)",
+    plan: [
+      { ex: "db-rdl", sets: 3, repLow: 8, repHigh: 12 },
+      { ex: "machine-chest-press", sets: 3, repLow: 8, repHigh: 12 },
+      { ex: "pulldown-neutral", sets: 3, repLow: 8, repHigh: 12 },
+      { ex: "leg-ext-partial", sets: 2, repLow: 12, repHigh: 15 },
+      { ex: "hammer-curl", sets: 2, repLow: 10, repHigh: 12 }
+    ]
+  },
+  fullC: {
+    id: "fullC", name: "Full C", sub: "Genuflexiune la cutie · umeri · hip thrust", kind: "forta", color: "#1E7A46",
+    grad: "linear-gradient(150deg,#2FA265,#176B3E)",
+    plan: [
+      { ex: "goblet-box-squat", sets: 3, repLow: 8, repHigh: 12 },
+      { ex: "db-shoulder-press-neutral", sets: 3, repLow: 8, repHigh: 12 },
+      { ex: "cable-row-1arm", sets: 3, repLow: 10, repHigh: 12 },
+      { ex: "hip-thrust", sets: 3, repLow: 8, repHigh: 12 },
+      { ex: "triceps-rope-pushdown", sets: 2, repLow: 10, repHigh: 15 }
+    ]
+  },
+  walk: {
+    id: "walk", name: "Mers", sub: "Plimbare 30–45 min · zi liberă de forță", kind: "odihna", color: "#5B6067",
+    grad: "linear-gradient(150deg,#737982,#3F444B)"
+  },
+  /* Zilele vechi (Recomp 4+2): rămân doar ca istoricul și o ședință începută să se afișeze; nu mai sunt în săptămână. */
   upperA: {
-    id: "upperA", name: "Upper A", sub: "Împins-dominant", kind: "forta", color: "#C43A2F",
+    id: "upperA", legacy: true, name: "Upper A", sub: "Împins-dominant", kind: "forta", color: "#C43A2F",
     grad: "linear-gradient(150deg,#D94A3F,#96231C)", warm: "upper",
     plan: [
       { ex: "inc-db-press", sets: 3, repLow: 6, repHigh: 10 },
@@ -27,7 +67,7 @@ const DAYS = {
     ]
   },
   lowerA: {
-    id: "lowerA", name: "Lower A", sub: "Cvadriceps · prietenos cu genunchiul", kind: "forta", color: "#2456A6",
+    id: "lowerA", legacy: true, name: "Lower A", sub: "Cvadriceps · prietenos cu genunchiul", kind: "forta", color: "#2456A6",
     grad: "linear-gradient(150deg,#3A6FC8,#1C3F82)", warm: "lower",
     plan: [
       { ex: "leg-press-high", sets: 3, repLow: 8, repHigh: 12 },
@@ -41,11 +81,11 @@ const DAYS = {
     ]
   },
   cardioZ2: {
-    id: "cardioZ2", name: "Zonă 2", sub: "Cardio 45–60 min · mobilitate · kineto", kind: "cardio", color: "#B5651D",
+    id: "cardioZ2", name: "Zonă 2", sub: "Cardio ușor 30–40 min · mobilitate scurtă", kind: "cardio", color: "#B5651D",
     grad: "linear-gradient(150deg,#D27A2C,#8A4512)"
   },
   upperB: {
-    id: "upperB", name: "Upper B", sub: "Tras-dominant", kind: "forta", color: "#1E7A46",
+    id: "upperB", legacy: true, name: "Upper B", sub: "Tras-dominant", kind: "forta", color: "#1E7A46",
     grad: "linear-gradient(150deg,#2FA265,#176B3E)", warm: "upper",
     plan: [
       { ex: "pullup-neutral", sets: 3, repLow: 6, repHigh: 10 },
@@ -58,7 +98,7 @@ const DAYS = {
     ]
   },
   lowerB: {
-    id: "lowerB", name: "Lower B", sub: "Șold și femurali", kind: "forta", color: "#5B3FA6",
+    id: "lowerB", legacy: true, name: "Lower B", sub: "Șold și femurali", kind: "forta", color: "#5B3FA6",
     grad: "linear-gradient(150deg,#7355C9,#3E2A7A)", warm: "lower",
     plan: [
       { ex: "hip-thrust", sets: 3, repLow: 8, repHigh: 12 },
@@ -72,17 +112,15 @@ const DAYS = {
     ]
   },
   intervals: {
-    id: "intervals", name: "Intervale 4×4", sub: "Cardio intens · trunchi", kind: "intervale", color: "#A3321F",
+    id: "intervals", name: "Intervale 4×4", sub: "Cardio intens · 2 exerciții de trunchi", kind: "intervale", color: "#A3321F",
     grad: "linear-gradient(150deg,#C9452E,#7A2114)",
     core: [
-      { ex: "bird-dog", sets: 2, repLow: 8, repHigh: 8 },
-      { ex: "side-plank", sets: 2, repLow: 30, repHigh: 30 },
-      { ex: "pallof-press", sets: 2, repLow: 12, repHigh: 12 },
-      { ex: "farmer-carry", sets: 3, repLow: 30, repHigh: 30 }
+      { ex: "dead-bug", sets: 2, repLow: 8, repHigh: 10 },
+      { ex: "side-plank", sets: 2, repLow: 20, repHigh: 30 }
     ]
   },
   rest: {
-    id: "rest", name: "Odihnă activă", sub: "Plimbare 45–60 min · mobilitate opțional", kind: "odihna", color: "#5B6067",
+    id: "rest", name: "Odihnă activă", sub: "Plimbare 30–45 min · mobilitate opțional", kind: "odihna", color: "#5B6067",
     grad: "linear-gradient(150deg,#737982,#3F444B)"
   }
 };
@@ -565,14 +603,14 @@ const EX = {
     safety: "Variantă prietenoasă cu genunchiul."
   },
   "goblet-box-squat": {
-    name: "Goblet squat la cutie", grp: ["cvadriceps", "fesieri"], compound: true, inc: 2, video: "goblet-squat", sub: true,
+    name: "Goblet squat la cutie", grp: ["cvadriceps", "fesieri"], compound: true, inc: 2, video: "goblet-squat",
     cues: [
       "Gantera la piept, cutia sau banca în spate, la o înălțime la care genunchiul e confortabil.",
       "Coboară controlat până atingi ușor cutia; nu te așeza complet.",
       "Urcă prin toată talpa, trunchiul vertical.",
       "Genunchii pe linia vârfurilor."
     ],
-    safety: "Variantă prietenoasă cu genunchiul; adâncimea o dă cutia."
+    safety: "Variantă prietenoasă cu genunchiul; adâncimea o dă cutia. Gantera ținută la piept încarcă antebrațul: când cotul sau priza protestează, treci pe presa cu tălpile jos (înlocuitorul 1)."
   },
   "reverse-lunge": {
     name: "Fandare înapoi", grp: ["cvadriceps", "fesieri"], inc: 2, video: "reverse-lunge", sub: true, perSide: true,
@@ -659,6 +697,7 @@ const SUBS = {
   "split-squat": ["hip-thrust", "leg-curl-lying"],
   "leg-ext-partial": ["quad-iso-60", "spanish-squat"],
   "hack-squat": ["leg-press-low", "goblet-box-squat"],
+  "goblet-box-squat": ["leg-press-low", "spanish-squat"],
   "db-rdl": ["back-ext-45", "hip-thrust"],
   "hip-thrust": ["glute-bridge-weighted"],
   "db-shoulder-press-neutral": ["landmine-press", "machine-shoulder-press-neutral"],
@@ -698,55 +737,35 @@ const SUBS_REGULI = [
   "Carry → plank cu încărcare."
 ];
 
-/* ===== Încălzirea standard ===== */
-const WARMUP_GENERAL = [
-  { id: "bike-easy", t: "Bicicletă sau mers ușor", sec: 240, body: "Ritm lejer, cât să te încălzești și să intri în antrenament." },
+/* ===== Încălzirea: 5 elemente, ~5 min. Restul încălzirii îl fac seriile ușoare de la fiecare exercițiu. ===== */
+const WARMUP = [
+  { id: "bike-easy", t: "Bicicletă sau mers ușor", sec: 180, body: "3 minute, ritm lejer, cât să te încălzești." },
   { id: "cat-cow", t: "Cat-cow", rep: "× 8", video: "cat-cow", body: "În patrupedie, rotunjește și arcuiește lent coloana, segment cu segment." },
-  { id: "open-book", t: "Rotații toracice în patrupedie (open book)", rep: "× 8 pe parte", video: "open-book", body: "O mână la ceafă, cotul spre podea, apoi spre tavan, urmărit cu privirea. Bazinul nu se mișcă." },
-  { id: "chin-tuck", t: "Chin tucks (bărbia înapoi)", rep: "× 10", video: "chin-tuck", body: "Bărbia trasă drept înapoi, „bărbie dublă”, 2 s ținut, fără să pleci capul." },
-  { id: "neck-rot", t: "Rotații lente ale gâtului", rep: "× 5 pe parte", video: "neck-rotation", body: "Privește peste umăr, lent, cât e confortabil; fără cercuri complete și fără forțare." }
-];
-const WARMUP_UPPER = [
+  { id: "chin-tuck", t: "Chin tucks (bărbia înapoi)", rep: "× 8", video: "chin-tuck", body: "Bărbia trasă drept înapoi, „bărbie dublă”, 2 s ținut, fără să pleci capul." },
   { id: "band-pull-apart", t: "Band pull-apart", rep: "× 15", video: "band-pull-apart", body: "Brațele întinse în față, deschizi banda strângând omoplații; umerii rămân jos." },
-  { id: "dislocates", t: "„Dislocări” de umăr cu bandă", rep: "× 10", video: "dislocates", body: "Priză largă și relaxată, banda trece lent peste cap și în spate, brațele întinse. Lărgește priza dacă e greu." },
-  { id: "band-er", t: "Rotații externe cu bandă", rep: "× 12 pe parte", video: "band-external-rotation", body: "Cotul lipit de corp, îndoit la 90°, antebrațul se duce spre exterior. Bandă ușoară." },
-  { id: "wrist-circles", t: "Cercuri de încheietură", rep: "× 10 pe sens", video: "wrist-circles", body: "Lent, amplitudine completă, ambele sensuri." },
-  { id: "forearm-stretch", t: "Întindere flexori și extensori antebraț", sec: 20, side: true, video: "wrist-extensor", body: "Brațul întins în față: palma în jos și încheietura îndoită în jos (extensori), apoi palma în sus și degetele trase spre tine (flexori). 20 s fiecare." }
+  { id: "glute-bridge", t: "Glute bridge", rep: "× 12", video: "glute-bridge", body: "Culcat, tălpile aproape de fese; împinge șoldul sus, 1 s strâns, coboară lent." }
 ];
-const WARMUP_LOWER = [
-  { id: "hip-9090", t: "90/90 șold", rep: "× 6 pe parte", video: "hip-9090", body: "Așezat, ambii genunchi la 90°; treci lent dintr-o parte în alta, trunchiul drept." },
-  { id: "leg-swings", t: "Leg swings", rep: "× 10 pe picior", video: "leg-swing-front", body: "Sprijinit de perete, balansări față-spate, apoi laterale, tot mai largi, fără smucituri." },
-  { id: "ankle-rocks", t: "Ankle rocks", rep: "× 10 pe picior", video: "ankle-rocks", body: "Pe un genunchi, talpa din față fixă, genunchiul merge înainte peste vârf, călcâiul rămâne jos." },
-  { id: "glute-bridge", t: "Glute bridge", rep: "× 12", video: "glute-bridge", body: "Culcat, tălpile aproape de fese; împinge șoldul sus, 1 s strâns, coboară lent." },
-  { id: "tke", t: "Extensie terminală de genunchi cu bandă (TKE)", rep: "× 15 pe picior", video: "tke", body: "Banda în spatele genunchiului, ancorată în față; întinde genunchiul contra benzii, 1 s ținut." },
-  { id: "monster-walk", t: "Monster walk cu bandă", rep: "× 10 pași pe sens", video: "monster-walk", body: "Banda deasupra genunchilor, genunchii împinși în afară, pași laterali mici." }
-];
-/* Seturile de acomodare la primul compus al zilei, procente din greutatea de lucru */
-const ACCOM = [{ p: 0.5, r: 8 }, { p: 0.7, r: 5 }, { p: 0.85, r: 2 }];
+/* Seriile de încălzire cu greutate mai mică, la FIECARE exercițiu, din greutatea de lucru:
+   primul exercițiu al zilei: două serii; celelalte compuse: una; izolările: una ușoară. Nu intră în statistici. */
+const WU_FIRST = [{ p: 0.5, r: 10 }, { p: 0.75, r: 5 }];
+const WU_COMPOUND = [{ p: 0.6, r: 6 }];
+const WU_ISO = [{ p: 0.5, r: 10 }];
+const ACCOM = WU_FIRST;
 
-/* ===== Răcirea standard (întinderi statice; sec = pe fiecare parte unde side) ===== */
+/* ===== Răcirea: 4 întinderi, ~4 min (sec = pe fiecare parte unde side) =====
+   Răcirea nu previne accidentările; rămân doar zonele care se strâng la birou și cotul. */
 const COOLDOWN = [
-  { id: "walk-easy", t: "Mers ușor", sec: 180, body: "Bandă sau sală, ritm lejer." },
-  { id: "hip-flexor", t: "Flexori șold (half-kneeling)", sec: 40, side: true, video: "hip-flexor", body: "Pe un genunchi, fesa strânsă, șoldul ușor înainte, fără să arcuiești spatele." },
-  { id: "hamstring-strap", t: "Femurali (culcat pe spate, cu curea)", sec: 40, side: true, video: "hamstring-strap", body: "Cureaua pe talpă, piciorul aproape întins ridicat lent până simți spatele coapsei; celălalt picior pe podea." },
-  { id: "figure-4", t: "Fesieri și piriform (figura 4)", sec: 40, side: true, video: "figure-4", body: "Culcat, glezna pe genunchiul opus, tragi coapsa de jos spre piept." },
-  { id: "quad-prone", t: "Cvadriceps (culcat pe burtă, cu curea)", sec: 40, side: true, video: "quad-prone-strap", body: "Cureaua la gleznă, tragi lent călcâiul spre fesă; șoldul rămâne pe podea." },
-  { id: "calf-wall", t: "Gambe la perete", sec: 40, side: true, video: "wall-calf", body: "Un picior în spate, călcâiul pe podea, șoldul împins înainte." },
-  { id: "pec-door", t: "Pectoral în cadrul ușii", sec: 40, side: true, video: "doorway-pec", body: "Antebrațul pe cadru, cotul la nivelul umărului, un pas înainte." },
-  { id: "lat-bench", t: "Dorsal (agățat ușor sau cu brațele pe bancă)", sec: 40, video: "bench-lat", body: "În genunchi, coatele pe bancă, pieptul coboară spre podea; fără să strângi nimic." },
+  { id: "hip-flexor", t: "Flexori șold (half-kneeling)", sec: 30, side: true, video: "hip-flexor", body: "Pe un genunchi, fesa strânsă, șoldul ușor înainte, fără să arcuiești spatele." },
+  { id: "pec-door", t: "Pectoral în cadrul ușii", sec: 30, side: true, video: "doorway-pec", body: "Antebrațul pe cadru, cotul la nivelul umărului, un pas înainte." },
   { id: "trap-levator", t: "Trapez superior și levator", sec: 30, side: true, video: "trap-levator", body: "Capul înclinat lateral și ușor rotit în jos, mâna doar ghidează; nu trage de cap." },
-  { id: "forearm-cool", t: "Flexori și extensori antebraț", sec: 20, side: true, video: "wrist-extensor", body: "Palma în jos apoi palma în sus, cu cealaltă mână; întindere, nu durere." },
-  { id: "breathing-9090", t: "Respirație diafragmatică în 90/90", sec: 120, video: "breathing-9090", body: "Culcat, gambele pe o bancă sau scaun, o mână pe burtă: inspiri lent pe nas în burtă, expiri lung." }
+  { id: "forearm-cool", t: "Flexori și extensori antebraț", sec: 20, side: true, video: "wrist-extensor", body: "Palma în jos apoi palma în sus, cu cealaltă mână; întindere, nu durere." }
 ];
 
-/* ===== Mobilitate (miercuri și opțional duminică) ===== */
+/* ===== Mobilitate (ziua de zonă 2 și opțional duminică): 4 elemente, ~6 min ===== */
 const MOBILITY = [
-  { id: "foam-thoracic", t: "Foam roller toracic", sec: 120, video: "foam-thoracic", body: "Rola sub mijlocul spatelui, mâinile la ceafă, fesele jos; extensii lente, mutând rola din 2 în 2 cm." },
-  { id: "open-book-m", t: "Open book", rep: "× 10 pe parte", video: "open-book", body: "Culcat lateral, genunchii îndoiți; brațul de sus se deschide spre podea, urmărit cu privirea." },
+  { id: "open-book-m", t: "Open book", rep: "× 8 pe parte", video: "open-book", body: "Culcat lateral, genunchii îndoiți; brațul de sus se deschide spre podea, urmărit cu privirea." },
   { id: "wall-slides", t: "Wall slides", rep: "× 10", video: "wall-slides", body: "Antebrațele pe perete, alunecă în sus fără să ridici umerii; coastele jos." },
-  { id: "hip-cars", t: "Hip CARs", rep: "× 5 pe sens, pe parte", video: "hip-cars", body: "În patrupedie, un genunchi descrie lent cercul cel mai mare posibil, fără să miști bazinul." },
-  { id: "couch-stretch", t: "Couch stretch", sec: 45, side: true, video: "couch-stretch", body: "Genunchiul din spate la perete sau bancă, trunchiul vertical, fesa strânsă; fără durere la genunchi." },
-  { id: "wgs", t: "World's greatest stretch", rep: "× 5 pe parte", video: "wgs", body: "Fandare lungă, mâna lângă piciorul din față, cotul spre podea, apoi rotație cu brațul spre tavan." },
+  { id: "couch-stretch", t: "Couch stretch", sec: 30, side: true, video: "couch-stretch", body: "Genunchiul din spate la perete sau bancă, trunchiul vertical, fesa strânsă; fără durere la genunchi." },
   { id: "ankle-wall", t: "Cățărarea pe perete pentru gleznă", rep: "× 10 pe picior", video: "knee-to-wall", body: "Vârful la o palmă de perete, genunchiul spre perete, călcâiul jos." }
 ];
 
@@ -754,4 +773,6 @@ const MOBILITY = [
 const TALIE_PROTOCOL = "Dimineața, pe nemâncate, după toaletă, la sfârșitul unei expirații normale, banda orizontală, strânsă fără să comprime, același reper de fiecare dată.";
 
 /* Țintele săptămânale */
-const TINTE = { setsLow: 10, setsHigh: 20, cardioMin: 150, pasi: [8000, 10000], proteina: 150 };
+/* Ținta de serii pe săptămână, pe grupă: grupele mari 6–12; cele mici primesc și lucru indirect din compuse, deci 3–9.
+   Gambele nu sunt în program (alegere: mai puține exerciții); nu se afișează dacă nu au serii. */
+const TINTE = { setsLow: 6, setsHigh: 12, mici: ["umeri", "triceps", "biceps", "trunchi", "gambe"], miciLow: 3, miciHigh: 9, cardioMin: 150, pasi: [8000, 10000], proteina: 150 };

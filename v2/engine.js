@@ -69,12 +69,18 @@ const J2 = (() => {
     const d = Math.max(0, diffDays(start, today));
     return Math.floor(d / 84) + 1;
   }
+  /* rpe = compusele (marjă de siguranță pentru articulații); rpeIso = izolările, mai aproape de eșec,
+     unde riscul e mic și stimulul pentru mușchi contează. Seriile sunt complete din prima săptămână. */
   function phase(week) {
-    if (week <= 4) return { week, rpe: "7", rpeMax: 7, compoundMinus: 1, half: false, loadMul: 1, deload: false, label: "Reacomodare", desc: "RPE 7, o serie mai puțin la compuse" };
-    if (week <= 8) return { week, rpe: "8", rpeMax: 8, compoundMinus: 0, half: false, loadMul: 1, deload: false, label: "Acumulare", desc: "RPE 8, seriile complete" };
-    if (week <= 11) return { week, rpe: "8–9", rpeMax: 9, compoundMinus: 0, half: false, loadMul: 1, deload: false, label: "Intensificare", desc: "RPE 8–9, seriile complete" };
-    return { week, rpe: "deload", rpeMax: 6, compoundMinus: 0, half: true, loadMul: 0.7, deload: true, label: "Deload", desc: "jumătate din serii, −30 % greutate, cardio doar zonă 2" };
+    /* rpeMax / rpeMaxIso: peste ele, greutatea nu urcă (tendoanele țin pasul cu mușchiul). Deload în săpt. 6 și 12. */
+    const DL = { rpe: "deload", rpeIso: "deload", rpeMax: 6, rpeMaxIso: 6, compoundMinus: 0, half: true, loadMul: 0.7, deload: true, label: "Deload", desc: "jumătate din serii, −30 % greutate, cardio doar zonă 2" };
+    if (week <= 2) return { week, rpe: "7", rpeIso: "8", rpeMax: 7, rpeMaxIso: 8, compoundMinus: 0, half: false, loadMul: 1, deload: false, label: "Învățare", desc: "tehnica întâi: compuse RPE 7, izolări RPE 8" };
+    if (week <= 5) return { week, rpe: "8", rpeIso: "8–9", rpeMax: 8, rpeMaxIso: 9, compoundMinus: 0, half: false, loadMul: 1, deload: false, label: "Acumulare", desc: "compuse RPE 8 (2 repetări în rezervă), izolări RPE 8–9" };
+    if (week === 6) return { week, ...DL, desc: "deload la jumătatea blocului: " + DL.desc };
+    if (week <= 11) return { week, rpe: "8–9", rpeIso: "9", rpeMax: 9, rpeMaxIso: 9, compoundMinus: 0, half: false, loadMul: 1, deload: false, label: "Creștere", desc: "compuse RPE 8–9, izolări RPE 9 (1 repetare în rezervă)" };
+    return { week, ...DL };
   }
+  const rpeFor = (ex, ph) => (ex && !ex.compound && !ex.core ? ph.rpeIso || ph.rpe : ph.rpe);
 
   /* ===== Program ===== */
   const planDay = (weekdayIdx, settings) => WEEK[((weekdayIdx - (settings.startDay || 0)) % 7 + 7) % 7];
@@ -114,7 +120,8 @@ const J2 = (() => {
   const fmtW = w => (w === "" || w === null || w === undefined ? "" : (Number(w) % 1 === 0 ? String(Number(w)) : String(Number(w)).replace(".", ",")));
 
   /* Progresie dublă:
-     - toate seriile la capătul de sus cu RPE ≤ 9 → +2,5 % (cel puțin un increment)
+     - toate seriile la capătul de sus, cu RPE notat și cel mult RPE-ul maxim al fazei → +2,5 % (cel puțin un increment)
+     - fără RPE notat, greutatea nu urcă: aplicația cere RPE-ul (siguranța tendoanelor)
      - vreo serie sub capătul de jos → −5 % (cel puțin un increment)
      - altfel aceeași greutate; deload: −30 % din greutatea de lucru */
   function suggest(exId, planItem, logs, ph) {
@@ -126,7 +133,7 @@ const J2 = (() => {
     if (!last) {
       const txt = ex.bodyweight && !ex.inc
         ? `Corp propriu: ${planItem.repLow}${planItem.repHigh !== planItem.repLow ? "–" + planItem.repHigh : ""} ${unit === "s" ? "s" : unit === "m" ? "m" : "rep"}`
-        : `Alege o greutate cu care faci ${planItem.repLow} curat la RPE ${ph.rpe}`;
+        : `Alege o greutate cu care faci ${planItem.repLow} curat la RPE ${ph.deload ? "6" : rpeFor(ex, ph)}`;
       return { w: "", r: planItem.repLow, dir: "new", text: txt, sets, lastDate: null };
     }
     const w = Math.max(...last.sets.map(s => Number(s.w) || 0));
@@ -138,21 +145,34 @@ const J2 = (() => {
       return { w: nw, r: planItem.repLow, dir: "deload", text: `Deload: ${fmtW(nw)} kg (−30 %), ${sets} ${sets === 1 ? "serie" : "serii"}, departe de eșec`, sets, lastDate: last.date };
     }
     const fullSets = last.sets.length >= sets;
-    if (fullSets && minR >= planItem.repHigh && maxRpe <= 9 && w > 0) {
+    const lim = ex.compound ? ph.rpeMax : (ph.rpeMaxIso || ph.rpeMax);
+    const topReps = fullSets && minR >= planItem.repHigh && w > 0;
+    if (topReps && maxRpe > 0 && maxRpe <= lim) {
       nw = Math.max(w + inc, roundTo(w * 1.025, inc));
       dir = "up";
       text = `Toate seriile la ${planItem.repHigh} → ${fmtW(nw)} kg, înapoi la ${planItem.repLow}`;
+      return { w: nw, r: planItem.repLow, dir, text, sets, lastDate: last.date, lastSets: last.sets };
+    } else if (topReps) {
+      text = maxRpe ? `${fmtW(w)} kg × ${planItem.repHigh}: data trecută a fost RPE ${maxRpe}, peste ${lim}. Aceeași greutate până iese mai ușor.` : `${fmtW(w)} kg × ${planItem.repHigh}. Notează RPE-ul: greutatea urcă doar când seriile ies la RPE ≤ ${lim}.`;
     } else if (minR < planItem.repLow && w > 0) {
       nw = Math.max(0, Math.min(w - inc, roundTo(w * 0.95, inc)));
       dir = "down";
       text = `Sub ${planItem.repLow} la o serie → ${fmtW(nw)} kg (−5 %)`;
-    } else {
+    } else if (!text) {
       text = w > 0 ? `${fmtW(w)} kg × ${Math.min(minR + 1, planItem.repHigh)} (data trecută ${minR}${maxRpe ? `, RPE ${maxRpe}` : ""})` : `Data trecută: ${minR} ${unit}`;
     }
     return { w: nw, r: Math.min(minR + 1, planItem.repHigh), dir, text, sets, lastDate: last.date, lastSets: last.sets };
   }
 
   const accom = (w, inc) => ACCOM.map(a => ({ w: Math.max(inc || 2.5, roundTo(w * a.p, inc || 2.5)), r: a.r, p: Math.round(a.p * 100) }));
+  /* seriile de încălzire ale unui exercițiu (greutate mai mică); fără ele la corp propriu, trunchi sau timp/distanță */
+  function warmupSets(exId, w, isFirst) {
+    const ex = EX[exId];
+    if (!ex || ex.core || ex.bodyweight || (ex.unit || "rep") !== "rep") return [];
+    const scheme = isFirst ? WU_FIRST : ex.compound ? WU_COMPOUND : WU_ISO;
+    const inc = ex.inc || 2.5;
+    return scheme.map(a => ({ w: Number(w) > 0 ? Math.max(inc, roundTo(Number(w) * a.p, inc)) : "", r: a.r, p: Math.round(a.p * 100) }));
+  }
   const e1rm = (w, r) => (!w || !r ? 0 : r === 1 ? Number(w) : Number(w) * (1 + Number(r) / 30));
 
   function bestForEx(logs, exId) {
@@ -184,7 +204,7 @@ const J2 = (() => {
     const week = blockWeek(today, settings);
     const ph = phase(week);
     const day = DAYS[dayId];
-    const d = { dayId, date: today, week, deload: ph.deload, started: Date.now(), kind: day.kind, entries: {}, warm: {}, cool: {}, kineto: {}, mob: {}, subsUsed: {}, pain: {} };
+    const d = { dayId, date: today, week, deload: ph.deload, started: Date.now(), kind: day.kind, entries: {}, wu: {}, warm: {}, cool: {}, kineto: {}, mob: {}, subsUsed: {}, pain: {} };
     if (day.kind === "forta" || day.kind === "intervale") {
       for (const p of effectivePlan(dayId, subs)) {
         if (p.ex !== p.orig) d.subsUsed[p.orig] = p.ex;
@@ -238,6 +258,7 @@ const J2 = (() => {
       id: Date.now(), date: draft.date, dayId: draft.dayId, kind: draft.kind, week: draft.week, deload: !!draft.deload,
       entries: draft.entries || {}, subsUsed: draft.subsUsed || {}, pain: draft.pain || {}, cardio: draft.cardio || null,
       warmDone: Object.values(draft.warm || {}).filter(Boolean).length, coolDone: Object.values(draft.cool || {}).filter(Boolean).length,
+      wuDone: Object.values(draft.wu || {}).reduce((a, l) => a + (l || []).filter(Boolean).length, 0),
       ...sum
     };
     logs.push(entry);
@@ -279,6 +300,7 @@ const J2 = (() => {
     }
     return { zone, total };
   }
+  const plannedPerWeek = () => WEEK.filter(id => DAYS[id].kind !== "odihna").length;
   function adherence(logs, weeks, today) {
     const out = [];
     const thisMonday = mondayOf(today);
@@ -286,7 +308,7 @@ const J2 = (() => {
       const m = addDays(thisMonday, -7 * i);
       const end = addDays(m, 7);
       const done = logs.filter(l => l.date >= m && l.date < end && l.kind && l.kind !== "odihna").length;
-      out.push({ monday: m, done, planned: 6 });
+      out.push({ monday: m, done, planned: plannedPerWeek() });
     }
     return out;
   }
@@ -361,7 +383,7 @@ const J2 = (() => {
   return {
     K, DEFAULT_SETTINGS, setStorage, store,
     iso, dateOf, addDays, todayISO, weekday, mondayOf, diffDays,
-    ensureBlockStart, blockWeek, blockNumber, phase, planDay, nextDayId, advanceCursor, setCursor,
+    ensureBlockStart, blockWeek, blockNumber, phase, rpeFor, warmupSets, plannedPerWeek, planDay, nextDayId, advanceCursor, setCursor,
     targetSets, restFor, lastPerf, suggest, accom, e1rm, bestForEx, roundTo, fmtW,
     zones, effectivePlan, newDraft, swapInDraft, hasProgress, summary, finish,
     seriesForEx, weeklySets, weeklyCardio, adherence,
