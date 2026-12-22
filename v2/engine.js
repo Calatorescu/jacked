@@ -6,7 +6,8 @@
 const J2 = (() => {
   const K = {
     logs: "jacked2.logs.v1", draft: "jacked2.draft.v1", settings: "jacked2.settings.v1",
-    subs: "jacked2.subs.v1", body: "jacked2.body.v1", sched: "jacked2.sched.v1"
+    subs: "jacked2.subs.v1", body: "jacked2.body.v1", sched: "jacked2.sched.v1",
+    meta: "jacked2.meta.v1", undo: "jacked2.undo.v1"
   };
   const mem = {};
   let LS = {
@@ -17,11 +18,26 @@ const J2 = (() => {
   if (typeof localStorage !== "undefined") LS = localStorage;
   const setStorage = s => { LS = s; };
 
-  const rd = (k, d) => { try { const v = JSON.parse(LS.getItem(k)); return v === null || v === undefined ? d : v; } catch { return d; } };
-  const wr = (k, v) => LS.setItem(k, JSON.stringify(v));
+  const isObj = v => !!v && typeof v === "object" && !Array.isArray(v);
+  /* Date stricate în stocare: se păstrează o copie (cheia + ".corupt") înainte ca o salvare nouă să le acopere. */
+  const rd = (k, d) => {
+    let raw = null;
+    try {
+      raw = LS.getItem(k);
+      const v = JSON.parse(raw);
+      return v === null || v === undefined ? d : v;
+    } catch {
+      try { if (raw && LS.getItem(k + ".corupt") === null) LS.setItem(k + ".corupt", raw); } catch {}
+      return d;
+    }
+  };
+  /* Întoarce false dacă telefonul refuză salvarea (memorie plină, mod privat); interfața anunță prin onWriteError. */
+  let writeError = () => {};
+  const onWriteError = fn => { writeError = fn; };
+  const wr = (k, v) => { try { LS.setItem(k, JSON.stringify(v)); return true; } catch (e) { writeError(e); return false; } };
 
   const DEFAULT_SETTINGS = {
-    hrRest: 53, hrMax: 173, unit: "kg", startDay: 0, blockStart: null, taliaDays: 14,
+    hrRest: 53, hrMax: 173, theme: "auto", startDay: 0, blockStart: null, taliaDays: 14,
     kineto: [], pasiTinta: 8000, proteinaTinta: 150
   };
 
@@ -35,21 +51,101 @@ const J2 = (() => {
   const mondayOf = s => addDays(s, -weekday(s));
   const diffDays = (a, b) => Math.round((dateOf(b) - dateOf(a)) / 86400000);
 
+  /* ===== Curățarea datelor citite din fișiere sau din stocare =====
+     Un fișier de backup vine din afara aplicației: se păstrează doar câmpurile cunoscute, cu tipul și limitele corecte. */
+  const goodId = v => typeof v === "string" && /^[\w-]{1,60}$/.test(v) && v !== "__proto__";
+  const goodDate = v => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(dateOf(v)) && iso(dateOf(v)) === v;
+  const numIn = (v, lo, hi, d) => { if (v === "" || v === null || v === undefined || typeof v === "object") return d; const n = Number(v); return Number.isFinite(n) && n >= lo && n <= hi ? n : d; };
+  const text = (v, max) => (typeof v === "string" ? v.slice(0, max) : "");
+  const mapObj = (o, fn) => { const out = {}; if (isObj(o)) for (const [k, v] of Object.entries(o)) { if (!goodId(k)) continue; const r = fn(v, k); if (r !== undefined) out[k] = r; } return out; };
+  const cleanSet = s => (isObj(s) ? { w: numIn(s.w, -500, 2000, ""), r: numIn(s.r, 0, 10000, ""), rpe: numIn(s.rpe, 1, 10, ""), pain: numIn(s.pain, 0, 10, 0), done: s.done === true } : null);
+  const cleanEntries = o => mapObj(o, a => (Array.isArray(a) ? a.slice(0, 50).map(cleanSet).filter(Boolean) : undefined));
+  const cleanChecks = o => mapObj(o, v => v === true);
+  const cleanIds = o => mapObj(o, v => (goodId(v) ? v : undefined));
+  const cleanPain = o => mapObj(o, v => numIn(v, 0, 10, undefined));
+  function cleanCardio(c, live) {
+    if (!isObj(c)) return null;
+    const out = { kind: text(c.kind, 30), min: numIn(c.min, 0, 1440, ""), zoneMin: numIn(c.zoneMin, 0, 1440, "") };
+    if ("rounds" in c) out.rounds = numIn(c.rounds, 0, 50, 0);
+    if (live) {
+      if (c.auto === true) out.auto = true;
+      if (isObj(c.sw)) out.sw = { startedAt: numIn(c.sw.startedAt, 0, 1e14, null), elapsed: numIn(c.sw.elapsed, 0, 1e6, 0), notified: c.sw.notified === true };
+      if (isObj(c.run)) out.run = { phase: Math.floor(numIn(c.run.phase, 0, INTERVAL_PLAN.length - 1, 0)), phaseStart: numIn(c.run.phaseStart, 0, 1e14, null), phaseElapsed: numIn(c.run.phaseElapsed, 0, 1e6, 0), rounds: numIn(c.run.rounds, 0, 50, 0), active: numIn(c.run.active, 0, 1e6, 0), done: c.run.done === true };
+    }
+    return out;
+  }
+  const KINDS = ["forta", "cardio", "intervale", "odihna"];
+  function cleanLog(l) {
+    if (!isObj(l) || !goodDate(l.date)) return null;
+    const out = {
+      id: numIn(l.id, 0, 1e15, 0), date: l.date, dayId: goodId(l.dayId) ? l.dayId : "?", kind: KINDS.includes(l.kind) ? l.kind : "forta",
+      week: numIn(l.week, 0, 12, 0), deload: l.deload === true, entries: cleanEntries(l.entries), subsUsed: cleanIds(l.subsUsed),
+      pain: cleanPain(l.pain), cardio: cleanCardio(l.cardio)
+    };
+    for (const k of ["warmDone", "coolDone", "wuDone"]) if (k in l) out[k] = numIn(l[k], 0, 1000, 0);
+    for (const k of ["sets", "tonnage", "durationSec"]) out[k] = numIn(l[k], 0, 1e7, 0);
+    if (l.source === "v1") { out.source = "v1"; out.v1id = numIn(l.v1id, 0, 1e15, 0); }
+    return out;
+  }
+  function cleanDraft(d) {
+    if (!isObj(d) || !goodDate(d.date) || !Object.hasOwn(DAYS, d.dayId)) return null;
+    const day = DAYS[d.dayId];
+    const entries = cleanEntries(d.entries);
+    for (const id of Object.keys(entries)) if (!Object.hasOwn(EX, id)) delete entries[id];
+    const out = {
+      dayId: d.dayId, date: d.date, week: numIn(d.week, 1, 12, 1), deload: d.deload === true, started: numIn(d.started, 0, 1e14, 0), touched: numIn(d.touched, 0, 1e14, 0),
+      kind: day.kind, entries, wu: mapObj(d.wu, a => (Array.isArray(a) ? a.slice(0, 10).map(x => x === true) : undefined)),
+      warm: cleanChecks(d.warm), cool: cleanChecks(d.cool), kineto: cleanChecks(d.kineto), mob: cleanChecks(d.mob), subsUsed: cleanIds(d.subsUsed), pain: cleanPain(d.pain)
+    };
+    if (day.kind !== "forta") out.cardio = cleanCardio(d.cardio, true) || { kind: "", min: "", zoneMin: "" };
+    if (isObj(d.rest)) out.rest = { end: numIn(d.rest.end, 0, 1e14, 0), total: numIn(d.rest.total, 1, 3600, 60), label: text(d.rest.label, 200) };
+    return out;
+  }
+  function cleanSettings(s) {
+    const o = isObj(s) ? s : {}, D = DEFAULT_SETTINGS;
+    const out = {
+      hrRest: numIn(o.hrRest, 30, 110, D.hrRest), hrMax: numIn(o.hrMax, 120, 230, D.hrMax), theme: ["auto", "light", "dark"].includes(o.theme) ? o.theme : "auto",
+      startDay: Math.floor(numIn(o.startDay, 0, 6, 0)), blockStart: goodDate(o.blockStart) ? o.blockStart : null, taliaDays: numIn(o.taliaDays, 1, 90, D.taliaDays),
+      kineto: Array.isArray(o.kineto) ? o.kineto.map(t => text(t, 200)).filter(Boolean).slice(0, 30) : [],
+      pasiTinta: numIn(o.pasiTinta, 1000, 60000, D.pasiTinta), proteinaTinta: numIn(o.proteinaTinta, 20, 400, D.proteinaTinta)
+    };
+    return out;
+  }
+  function cleanBody(b) {
+    const o = isObj(b) ? b : {}, daily = {};
+    if (isObj(o.daily)) for (const [d, v] of Object.entries(o.daily)) {
+      if (!goodDate(d) || !isObj(v)) continue;
+      const x = {};
+      if ("kg" in v) x.kg = numIn(v.kg, 20, 400, null);
+      if ("pasi" in v) x.pasi = numIn(v.pasi, 0, 200000, null);
+      if ("proteina" in v) x.proteina = v.proteina === true;
+      daily[d] = x;
+    }
+    const talie = (Array.isArray(o.talie) ? o.talie : []).filter(t => isObj(t) && goodDate(t.date) && numIn(t.cm, 30, 250, 0)).map(t => ({ date: t.date, cm: Number(t.cm) }));
+    return { daily, talie: talie.sort((a, c) => (a.date < c.date ? -1 : 1)) };
+  }
+  const cleanSubs = s => mapObj(s, (v, k) => (typeof v === "string" && Object.hasOwn(EX, k) && Object.hasOwn(EX, v) ? v : undefined));
+  const cleanSched = s => { const o = isObj(s) ? s : {}; const out = { cursor: Math.floor(numIn(o.cursor, 0, 6, 0)) }; if (goodId(o.lastDone)) out.lastDone = o.lastDone; return out; };
+
   /* ===== Stocare ===== */
   const store = {
-    logs: () => rd(K.logs, []),
+    logs: () => { const l = rd(K.logs, []); return Array.isArray(l) ? l.map(cleanLog).filter(Boolean) : []; },
     saveLogs: l => wr(K.logs, l),
-    draft: () => rd(K.draft, null),
+    draft: () => cleanDraft(rd(K.draft, null)),
     saveDraft: d => wr(K.draft, d),
     clearDraft: () => LS.removeItem(K.draft),
-    settings: () => Object.assign({}, DEFAULT_SETTINGS, rd(K.settings, {})),
+    settings: () => cleanSettings(rd(K.settings, {})),
     saveSettings: s => wr(K.settings, s),
-    subs: () => rd(K.subs, {}),
+    subs: () => cleanSubs(rd(K.subs, {})),
     saveSubs: s => wr(K.subs, s),
-    body: () => Object.assign({ daily: {}, talie: [] }, rd(K.body, {})),
+    body: () => cleanBody(rd(K.body, {})),
     saveBody: b => wr(K.body, b),
-    sched: () => Object.assign({ cursor: 0 }, rd(K.sched, {})),
-    saveSched: s => wr(K.sched, s)
+    sched: () => cleanSched(rd(K.sched, {})),
+    saveSched: s => wr(K.sched, s),
+    meta: () => { const m = rd(K.meta, {}); return isObj(m) ? { lastExport: goodDate(m.lastExport) ? m.lastExport : null, exportedLogs: numIn(m.exportedLogs, 0, 1e6, 0) } : { lastExport: null, exportedLogs: 0 }; },
+    saveMeta: m => wr(K.meta, m),
+    hasUndo: () => isObj(rd(K.undo, null)),
+    clearAll: () => { for (const k of Object.values(K)) { LS.removeItem(k); LS.removeItem(k + ".corupt"); } }
   };
 
   /* ===== Blocul de 12 săptămâni ===== */
@@ -139,10 +235,13 @@ const J2 = (() => {
     const w = Math.max(...last.sets.map(s => Number(s.w) || 0));
     const minR = Math.min(...last.sets.map(s => Number(s.r)));
     const maxRpe = Math.max(...last.sets.map(s => Number(s.rpe) || 0));
-    let nw = w, dir = "same", text = "";
+    let nw = w === 0 ? "" : w, dir = "same", text = "";
+    if (ph.deload && w <= 0) {
+      return { w: nw, r: planItem.repLow, dir: "deload", text: `Deload: ${sets} ${sets === 1 ? "serie" : "serii"}, departe de eșec`, sets, lastDate: last.date, lastSets: last.sets };
+    }
     if (ph.deload) {
       nw = roundTo(w * ph.loadMul, inc);
-      return { w: nw, r: planItem.repLow, dir: "deload", text: `Deload: ${fmtW(nw)} kg (−30 %), ${sets} ${sets === 1 ? "serie" : "serii"}, departe de eșec`, sets, lastDate: last.date };
+      return { w: nw, r: planItem.repLow, dir: "deload", text: `Deload: ${fmtW(nw)} kg (−30 %), ${sets} ${sets === 1 ? "serie" : "serii"}, departe de eșec`, sets, lastDate: last.date, lastSets: last.sets };
     }
     const fullSets = last.sets.length >= sets;
     const lim = ex.compound ? ph.rpeMax : (ph.rpeMaxIso || ph.rpeMax);
@@ -159,7 +258,7 @@ const J2 = (() => {
       dir = "down";
       text = `Sub ${planItem.repLow} la o serie → ${fmtW(nw)} kg (−5 %)`;
     } else if (!text) {
-      text = w > 0 ? `${fmtW(w)} kg × ${Math.min(minR + 1, planItem.repHigh)} (data trecută ${minR}${maxRpe ? `, RPE ${maxRpe}` : ""})` : `Data trecută: ${minR} ${unit}`;
+      text = w > 0 ? `${fmtW(w)} kg × ${Math.min(minR + 1, planItem.repHigh)} (data trecută ${minR}${maxRpe ? `, RPE ${maxRpe}` : ""})` : `Țintă: ${Math.min(minR + 1, planItem.repHigh)} ${unit} (data trecută ${minR})`;
     }
     return { w: nw, r: Math.min(minR + 1, planItem.repHigh), dir, text, sets, lastDate: last.date, lastSets: last.sets };
   }
@@ -198,7 +297,23 @@ const J2 = (() => {
   function effectivePlan(dayId, subs) {
     const day = DAYS[dayId];
     const plan = day.plan || day.core || [];
-    return plan.map(p => ({ ...p, orig: p.ex, ex: subs && subs[p.ex] && EX[subs[p.ex]] ? subs[p.ex] : p.ex }));
+    return plan.map(p => withEx(p, subs && subs[p.ex]));
+  }
+  /* exercițiul din plan, eventual înlocuit; dacă înlocuitorul se măsoară altfel (secunde, metri), ia intervalul lui */
+  function withEx(p, toEx) {
+    const ex = toEx && Object.hasOwn(EX, toEx) ? toEx : p.ex;
+    const out = { ...p, orig: p.ex, ex };
+    const u = id => EX[id].unit || "rep";
+    if (u(ex) !== u(p.ex) && EX[ex].range) [out.repLow, out.repHigh] = EX[ex].range;
+    return out;
+  }
+  const draftPlan = draft => effectivePlan(draft.dayId, draft.subsUsed || {});
+  /* înlocuitorii care nu sunt deja în ședința curentă (altfel seriile celor două s-ar suprascrie) */
+  function subsFor(exId, draft) {
+    const orig = draft && Object.keys(draft.subsUsed || {}).find(k => draft.subsUsed[k] === exId);
+    const used = new Set(draft ? draftPlan(draft).map(p => p.ex) : []);
+    const list = [...(orig ? [orig] : []), ...(SUBS[exId] || []), ...(orig ? SUBS[orig] || [] : [])];
+    return [...new Set(list)].filter(id => EX[id] && id !== exId && !used.has(id));
   }
   function newDraft(dayId, today, settings, logs, subs) {
     const week = blockWeek(today, settings);
@@ -217,16 +332,59 @@ const J2 = (() => {
     return d;
   }
   /* la înlocuirea unui exercițiu în ciorna curentă: entries noi, cu sugestia înlocuitorului */
-  function swapInDraft(draft, fromEx, toEx, logs, settings) {
+  function swapInDraft(draft, fromEx, toEx, logs, opts) {
     const ph = phase(draft.week);
     const day = DAYS[draft.dayId];
     const plan = (day.plan || day.core || []).find(p => p.ex === fromEx || (draft.subsUsed && draft.subsUsed[p.ex] === fromEx));
     const orig = plan ? plan.ex : fromEx;
-    const sug = suggest(toEx, plan || { sets: 2, repLow: 10, repHigh: 12 }, logs, ph);
-    const old = draft.entries[fromEx] || [];
-    draft.entries[toEx] = Array.from({ length: Math.max(1, sug.sets - old.filter(s => s.done).length) }, () => ({ w: sug.w === "" ? "" : sug.w, r: "", rpe: "", pain: 0, done: false }));
+    const sug = suggest(toEx, plan ? withEx(plan, toEx) : { sets: 2, repLow: 10, repHigh: 12 }, logs, ph);
+    // seriile deja făcute rămân; cele nebifate dispar, ca totalul ședinței să fie corect
+    const old = (draft.entries[fromEx] || []).filter(s => s.done);
+    if (old.length) draft.entries[fromEx] = old; else delete draft.entries[fromEx];
+    const have = (draft.entries[toEx] || []).filter(s => s.done);
+    const left = Math.max(have.length ? 0 : 1, sug.sets - old.length - have.length);
+    draft.entries[toEx] = have.concat(Array.from({ length: left }, () => ({ w: sug.w, r: "", rpe: "", pain: 0, done: false })));
     draft.subsUsed[orig] = toEx;
-    draft.pain[fromEx] = Math.max(draft.pain[fromEx] || 0, 4);
+    if (!opts || opts.pain !== false) draft.pain[fromEx] = Math.max(draft.pain[fromEx] || 0, 4);
+    return draft;
+  }
+
+  /* ===== Cronometrele de cardio (logica, fără DOM) ===== */
+  /* Trece fazele al căror timp a expirat, cu restul de timp reportat: dacă telefonul a dormit, secvența ajunge unde trebuie.
+     Întoarce câte tranziții s-au făcut. */
+  function runCatchUp(run, plan, now) {
+    let n = 0;
+    while (!run.done && run.phaseStart) {
+      const p = plan[run.phase], el = (run.phaseElapsed || 0) + (now - run.phaseStart) / 1000;
+      if (el < p.t) break;
+      n++;
+      runNext(run, plan, now - (el - p.t) * 1000);
+    }
+    return n;
+  }
+  /* încheie faza curentă la momentul `at`; un interval sărit înainte de jumătate nu se numără */
+  function runNext(run, plan, at) {
+    const p = plan[run.phase];
+    const el = Math.max(0, (run.phaseElapsed || 0) + (run.phaseStart ? (at - run.phaseStart) / 1000 : 0));
+    run.active = (run.active || 0) + el;
+    if (p.f === "lucru" && el >= p.t / 2) run.rounds = (run.rounds || 0) + 1;
+    if (run.phase + 1 >= plan.length) { run.phaseStart = null; run.phaseElapsed = p.t; run.done = true; }
+    else { run.phase++; run.phaseElapsed = 0; run.phaseStart = at; }
+  }
+  /* Minutele se completează din cronometru, dacă nu le-a scris omul (auto = completate de aplicație). */
+  function settleCardio(draft, now) {
+    const c = draft && draft.cardio;
+    if (!c || ((Number(c.min) > 0 || Number(c.zoneMin) > 0) && !c.auto)) return draft;
+    let min = 0, zone = 0;
+    if (c.run && (c.run.active || c.run.phaseStart || c.run.phaseElapsed)) {
+      const cur = c.run.done ? 0 : (c.run.phaseElapsed || 0) + (c.run.phaseStart ? (now - c.run.phaseStart) / 1000 : 0);
+      min = Math.round(((c.run.active || 0) + cur) / 60);
+      zone = (c.run.rounds || 0) * 4;
+    } else if (c.sw) {
+      min = Math.round(((c.sw.elapsed || 0) + (c.sw.startedAt ? (now - c.sw.startedAt) / 1000 : 0)) / 60);
+      zone = min;
+    }
+    if (min > 0) { c.min = Math.min(min, 600); c.zoneMin = Math.min(zone, c.min); c.auto = true; }
     return draft;
   }
   const hasProgress = d => !!d && (Object.values(d.entries || {}).some(sets => sets.some(s => s.done)) || !!(d.cardio && (Number(d.cardio.min) > 0 || d.cardio.rounds > 0)));
@@ -241,28 +399,41 @@ const J2 = (() => {
         if ((ex.unit || "rep") === "rep" && Number(s.w) > 0 && Number(s.r) > 0) tonnage += Number(s.w) * Number(s.r);
       }
     }
-    const durationSec = draft.started ? Math.max(0, Math.round((Date.now() - draft.started) / 1000)) : 0;
+    // ședință uitată deschisă: durata se oprește la ultima atingere, nu la momentul închiderii
+    const now = Date.now(), seen = Math.max(draft.touched || 0, draft.started || 0);
+    const end = now - seen > 2 * 3600 * 1000 ? seen : now;
+    const durationSec = draft.started ? Math.max(0, Math.round((end - draft.started) / 1000)) : 0;
     return { sets, tonnage: Math.round(tonnage), durationSec };
   }
   function finish(draft, logs) {
     const sum = summary(draft);
-    const prs = [];
+    const prs = [], records = []; // records: doar unde exista deja un rezultat de depășit
     for (const [exId, ss] of Object.entries(draft.entries || {})) {
       const prev = bestForEx(logs, exId);
       for (const s of ss) {
         if (!s.done || !Number(s.w) || !Number(s.r)) continue;
-        if (!prev || e1rm(s.w, s.r) > prev.e + 0.01) { prs.push(exId); break; }
+        if (!prev || e1rm(s.w, s.r) > prev.e + 0.01) { prs.push(exId); if (prev && (EX[exId].unit || "rep") === "rep") records.push(exId); break; }
       }
     }
     const entry = {
       id: Date.now(), date: draft.date, dayId: draft.dayId, kind: draft.kind, week: draft.week, deload: !!draft.deload,
-      entries: draft.entries || {}, subsUsed: draft.subsUsed || {}, pain: draft.pain || {}, cardio: draft.cardio || null,
+      entries: draft.entries || {}, subsUsed: draft.subsUsed || {}, pain: draft.pain || {}, cardio: cleanCardio(draft.cardio),
       warmDone: Object.values(draft.warm || {}).filter(Boolean).length, coolDone: Object.values(draft.cool || {}).filter(Boolean).length,
       wuDone: Object.values(draft.wu || {}).reduce((a, l) => a + (l || []).filter(Boolean).length, 0),
       ...sum
     };
     logs.push(entry);
-    return { entry, prs };
+    return { entry, prs, records };
+  }
+  function deleteLog(id) { const l = store.logs(), n = l.filter(x => x.id !== id); return n.length < l.length && store.saveLogs(n); }
+  /* corectarea unei ședințe salvate: seriile rămase, apoi totalurile recalculate */
+  function updateLog(id, entries) {
+    const logs = store.logs(), l = logs.find(x => x.id === id);
+    if (!l) return false;
+    l.entries = cleanEntries(entries);
+    const s = summary({ entries: l.entries });
+    l.sets = s.sets; l.tonnage = s.tonnage;
+    return store.saveLogs(logs);
   }
 
   /* ===== Statistici ===== */
@@ -340,15 +511,41 @@ const J2 = (() => {
   function exportAll() {
     return { app: "jacked2", version: 1, exportedAt: new Date().toISOString(), logs: store.logs(), settings: store.settings(), subs: store.subs(), body: store.body(), sched: store.sched(), draft: store.draft() };
   }
-  function importAll(obj) {
-    if (!obj || obj.app !== "jacked2" || !Array.isArray(obj.logs)) throw new Error("Fișier invalid");
-    store.saveLogs(obj.logs);
-    if (obj.settings) store.saveSettings(Object.assign({}, DEFAULT_SETTINGS, obj.settings));
-    if (obj.subs) store.saveSubs(obj.subs);
-    if (obj.body) store.saveBody(obj.body);
-    if (obj.sched) store.saveSched(obj.sched);
-    if (obj.draft) store.saveDraft(obj.draft); else store.clearDraft();
-    return obj.logs.length;
+  /* Totul se verifică înainte de prima scriere; datele de dinainte rămân pentru „Anulează importul”. */
+  function importAll(obj, noUndo) {
+    if (!isObj(obj) || obj.app !== "jacked2" || !Array.isArray(obj.logs)) throw new Error("Fișier invalid");
+    const logs = obj.logs.map(cleanLog).filter(Boolean).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id));
+    const ids = new Set(); // id-uri unice: corectarea și ștergerea unei ședințe se fac după id
+    for (const l of logs) { while (!l.id || ids.has(l.id)) l.id = (l.id || Date.now()) + 1; ids.add(l.id); }
+    if (obj.logs.length && !logs.length) throw new Error("Fișier invalid");
+    const settings = cleanSettings(obj.settings), subs = cleanSubs(obj.subs), body = cleanBody(obj.body), sched = cleanSched(obj.sched), draft = cleanDraft(obj.draft);
+    const before = exportAll();
+    const write = [
+      () => (noUndo ? true : wr(K.undo, before)), () => store.saveLogs(logs), () => store.saveSettings(settings), () => store.saveSubs(subs),
+      () => store.saveBody(body), () => store.saveSched(sched), () => (draft ? store.saveDraft(draft) : (store.clearDraft(), true))
+    ];
+    if (!write.every(f => f())) {
+      // memorie plină la mijloc: se revine la starea de dinainte
+      LS.removeItem(K.undo);
+      store.saveLogs(before.logs); store.saveSettings(before.settings); store.saveSubs(before.subs); store.saveBody(before.body); store.saveSched(before.sched);
+      if (before.draft) store.saveDraft(before.draft);
+      throw new Error("Memorie plină");
+    }
+    return logs.length;
+  }
+  function undoImport() {
+    const u = rd(K.undo, null);
+    if (!isObj(u)) return false;
+    importAll(u, true);
+    LS.removeItem(K.undo);
+    return true;
+  }
+  const markExported = today => store.saveMeta({ lastExport: today, exportedLogs: store.logs().length });
+  /* memento de backup: datele stau doar pe telefon */
+  function backupDue(meta, logs, today) {
+    const fresh = logs.length - (meta.exportedLogs || 0);
+    if (!meta.lastExport) return logs.length >= 3;
+    return fresh > 0 && diffDays(meta.lastExport, today) >= 14;
   }
 
   /* ===== Import din v1 (cheia jacked.logs.v1) =====
@@ -365,11 +562,12 @@ const J2 = (() => {
     const existing = new Set(logs.filter(l => l.source === "v1").map(l => l.v1id));
     let added = 0, mapped = 0;
     for (const l of v1logs) {
-      if (!l || !l.entries || existing.has(l.id)) continue;
+      if (!isObj(l) || !isObj(l.entries) || !goodDate(l.date) || !numIn(l.id, 1, 1e15, 0) || existing.has(l.id)) continue;
       const entries = {};
       for (const [exId, sets] of Object.entries(l.entries)) {
-        const to = V1_MAP[exId]; if (!to) continue;
-        const ds = (sets || []).filter(s => s.done && Number(s.r) > 0).map(s => ({ w: Number(s.w) || "", r: Number(s.r), rpe: "", pain: 0, done: true }));
+        if (!Object.hasOwn(V1_MAP, exId) || !Array.isArray(sets)) continue;
+        const to = V1_MAP[exId];
+        const ds = sets.map(cleanSet).filter(s => s && s.done && s.r > 0).map(s => ({ ...s, w: s.w || "", rpe: "", pain: 0 }));
         if (ds.length) { entries[to] = ds; mapped++; }
       }
       if (!Object.keys(entries).length) continue;
@@ -385,10 +583,11 @@ const J2 = (() => {
     iso, dateOf, addDays, todayISO, weekday, mondayOf, diffDays,
     ensureBlockStart, blockWeek, blockNumber, phase, rpeFor, warmupSets, plannedPerWeek, planDay, nextDayId, advanceCursor, setCursor,
     targetSets, restFor, lastPerf, suggest, accom, e1rm, bestForEx, roundTo, fmtW,
-    zones, effectivePlan, newDraft, swapInDraft, hasProgress, summary, finish,
+    zones, effectivePlan, draftPlan, subsFor, newDraft, swapInDraft, hasProgress, summary, finish, deleteLog, updateLog,
+    runCatchUp, runNext, settleCardio, onWriteError,
     seriesForEx, weeklySets, weeklyCardio, adherence,
     logDaily, logTalie, talieDue, weightSeries,
-    exportAll, importAll, importV1, V1_MAP
+    exportAll, importAll, undoImport, markExported, backupDue, importV1, V1_MAP
   };
 })();
 

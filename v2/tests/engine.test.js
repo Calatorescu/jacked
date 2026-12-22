@@ -251,3 +251,112 @@ test("progresia: fără RPE notat sau peste RPE-ul fazei greutatea nu urcă; la 
   // deload și în săptămâna 6
   assert.ok(J2.phase(6).deload); assert.ok(!J2.phase(7).deload); assert.ok(J2.phase(12).deload);
 });
+
+/* ===== Siguranța datelor ===== */
+test("importul curăță fișierul: fără cod strecurat, fără câmpuri sau tipuri greșite", () => {
+  fresh();
+  const evil = "<img src=x onerror=alert(1)>";
+  const n = J2.importAll({
+    app: "jacked2", settings: { hrRest: evil, hrMax: 9999, blockStart: evil, kineto: [evil, 5], startDay: 99 },
+    logs: [
+      { id: 1, date: "2026-12-01", dayId: evil, kind: evil, entries: { "hip-thrust": [{ w: evil, r: evil, rpe: evil, done: true }, { w: 80, r: 10, done: true }], [evil]: [] }, cardio: { min: evil, kind: "x" }, pain: { "hip-thrust": evil } },
+      { id: 1, date: "2026-12-02", dayId: "fullA", entries: null }, { id: 2, date: evil, entries: {} }, null, 7
+    ],
+    body: { daily: { "2026-12-01": { kg: evil, pasi: 9000 }, [evil]: { kg: 80 } }, talie: [{ date: "2026-12-01", cm: evil }, { date: "2026-12-01", cm: 90 }] },
+    subs: { "hip-thrust": evil, "db-rdl": "hip-thrust" }, sched: { cursor: evil }, draft: { dayId: evil, date: "2026-12-01" }
+  });
+  assert.equal(n, 2);
+  const all = J2.exportAll(); // kineto e text liber, afișat mereu prin esc()
+  assert.deepEqual(all.settings.kineto, [evil]); all.settings.kineto = [];
+  assert.ok(!JSON.stringify(all).includes("onerror"));
+  assert.equal(all.settings.hrRest, 53); assert.equal(all.settings.hrMax, 173);
+  assert.deepEqual(all.subs, { "db-rdl": "hip-thrust" }); assert.equal(all.draft, null);
+  assert.notEqual(all.logs[0].id, all.logs[1].id);
+});
+
+test("import greșit: datele rămân neatinse; importul bun se poate anula", () => {
+  fresh();
+  const logs = []; const d = J2.newDraft("fullA", TODAY, settingsFor(3), logs, {}); fillAll(d, 30, 10, 8); J2.finish(d, logs); J2.store.saveLogs(logs);
+  assert.throws(() => J2.importAll({ app: "jacked2", logs: [{ rau: 1 }] }));
+  assert.equal(J2.store.logs().length, 1);
+  J2.importAll({ app: "jacked2", logs: [] });
+  assert.equal(J2.store.logs().length, 0); assert.ok(J2.store.hasUndo());
+  assert.ok(J2.undoImport()); assert.deepEqual(J2.store.logs(), logs); assert.ok(!J2.store.hasUndo());
+});
+
+test("stocare: date stricate păstrate deoparte; memoria plină e anunțată, iar importul revine", () => {
+  const s = fresh();
+  s.setItem(J2.K.logs, "{stricat");
+  assert.deepEqual(J2.store.logs(), []); assert.equal(s.getItem(J2.K.logs + ".corupt"), "{stricat");
+  s.setItem(J2.K.draft, JSON.stringify({ dayId: "nu-exista", date: TODAY }));
+  assert.equal(J2.store.draft(), null);
+  J2.store.saveLogs([{ id: 5, date: TODAY, dayId: "fullA", entries: {} }]);
+  let warned = 0; J2.onWriteError(() => warned++);
+  const set = s.setItem; s.setItem = (k, v) => { if (k === J2.K.body) throw new Error("plin"); set(k, v); };
+  assert.throws(() => J2.importAll({ app: "jacked2", logs: [] }));
+  assert.ok(warned > 0); assert.equal(J2.store.logs()[0].id, 5);
+  J2.onWriteError(() => {});
+});
+
+test("ședință salvată: corectare cu totaluri refăcute și ștergere", () => {
+  fresh();
+  const logs = []; const d = J2.newDraft("fullA", TODAY, settingsFor(3), logs, {}); fillAll(d, 30, 10, 8); const { entry } = J2.finish(d, logs); J2.store.saveLogs(logs);
+  const e = JSON.parse(JSON.stringify(entry.entries)); e["leg-press-high"][0].w = 100;
+  assert.ok(J2.updateLog(entry.id, e));
+  assert.equal(J2.store.logs()[0].tonnage, entry.tonnage + 700);
+  assert.ok(J2.deleteLog(entry.id)); assert.equal(J2.store.logs().length, 0); assert.ok(!J2.deleteLog(entry.id));
+});
+
+test("înlocuire: seriile făcute rămân, cele nebifate dispar; intervalul se potrivește cu unitatea", () => {
+  fresh();
+  const d = J2.newDraft("fullB", TODAY, settingsFor(4), [], {});
+  Object.assign(d.entries["db-rdl"][0], { w: 20, r: 10, done: true });
+  J2.swapInDraft(d, "db-rdl", "hip-thrust", [], { pain: false });
+  assert.equal(d.entries["db-rdl"].length, 1); assert.equal(d.entries["hip-thrust"].length, 2); assert.equal(d.pain["db-rdl"], undefined);
+  J2.swapInDraft(d, "hip-thrust", "db-rdl", [], { pain: false });
+  assert.equal(d.entries["db-rdl"].filter(s => s.done).length, 1); assert.equal(d.entries["db-rdl"].length, 3); assert.ok(!d.entries["hip-thrust"]);
+  J2.swapInDraft(d, "leg-ext-partial", "quad-iso-60", [], { pain: false });
+  const p = J2.draftPlan(d).find(x => x.ex === "quad-iso-60"); assert.deepEqual([p.repLow, p.repHigh], [20, 30]);
+  const up = J2.newDraft("upperB", TODAY, settingsFor(4), [], {});
+  assert.ok(!J2.subsFor("machine-chest-press", up).includes("db-bench-neutral")); // e deja în ședință
+});
+
+test("corp propriu în deload: fără „0 kg”", () => {
+  const s = J2.suggest("dead-bug", DAYS.intervals.core[0], [{ date: TODAY, entries: { "dead-bug": [{ w: "", r: 10, done: true }] } }], J2.phase(6));
+  assert.equal(s.w, ""); assert.doesNotMatch(s.text, /kg/);
+});
+
+test("intervale: telefonul adormit ajunge la faza corectă; intervalul sărit nu se numără", () => {
+  const P = vm.runInThisContext("INTERVAL_PLAN"), t0 = 1e12;
+  const run = { phase: 0, phaseStart: t0, phaseElapsed: 0, rounds: 0, done: false };
+  assert.equal(J2.runCatchUp(run, P, t0 + 479e3), 0);
+  assert.equal(J2.runCatchUp(run, P, t0 + (480 + 240 + 60) * 1000), 2);
+  assert.equal(run.phase, 2); assert.equal(run.rounds, 1); assert.equal(run.phaseStart, t0 + 720e3);
+  J2.runNext(run, P, t0 + 780e3); J2.runNext(run, P, t0 + 790e3); // sare pauza, apoi intervalul 2 după 10 s
+  assert.equal(run.rounds, 1);
+  J2.runCatchUp(run, P, t0 + 1e8); assert.ok(run.done); assert.equal(run.rounds, 3);
+  const d = { cardio: { min: "", zoneMin: "", run } }; J2.settleCardio(d, t0 + 1e8);
+  assert.equal(d.cardio.zoneMin, 12); assert.ok(d.cardio.min > 30);
+});
+
+test("minutele de cardio vin din cronometru, dar cele scrise de om au prioritate", () => {
+  const d = { cardio: { min: "", zoneMin: "", sw: { startedAt: 0, elapsed: 1800 } } };
+  J2.settleCardio(d, 1); assert.equal(d.cardio.min, 30); assert.equal(d.cardio.zoneMin, 30);
+  d.cardio.sw.elapsed = 2400; J2.settleCardio(d, 1); assert.equal(d.cardio.min, 40);
+  delete d.cardio.auto; d.cardio.min = 25; J2.settleCardio(d, 1); assert.equal(d.cardio.min, 25);
+});
+
+test("ședința uitată deschisă nu primește ore în plus; memento de backup", () => {
+  const now = Date.now(), h = 3600e3;
+  assert.equal(J2.summary({ started: now - 20 * h, touched: now - 19 * h, entries: {} }).durationSec, 3600);
+  const l = n => Array.from({ length: n }, () => ({}));
+  assert.ok(!J2.backupDue({ lastExport: null, exportedLogs: 0 }, l(2), TODAY)); assert.ok(J2.backupDue({ lastExport: null, exportedLogs: 0 }, l(3), TODAY));
+  assert.ok(!J2.backupDue({ lastExport: J2.addDays(TODAY, -20), exportedLogs: 5 }, l(5), TODAY)); assert.ok(J2.backupDue({ lastExport: J2.addDays(TODAY, -20), exportedLogs: 5 }, l(6), TODAY));
+});
+
+test("service worker: toate fișierele paginii sunt în lista offline", () => {
+  const dir = path.join(__dirname, ".."), sw = fs.readFileSync(path.join(dir, "sw.js"), "utf8"), html = fs.readFileSync(path.join(dir, "index.html"), "utf8");
+  const list = [...sw.split("];")[0].matchAll(/"([^"]+\.[a-z0-9]+)"/g)].map(m => m[1]);
+  for (const f of list) assert.ok(fs.existsSync(path.join(dir, f)), f);
+  for (const m of html.matchAll(/(?:src|href)="([\w./-]+\.\w+)"/g)) assert.ok(list.includes(m[1]), m[1]);
+});
