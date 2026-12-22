@@ -1,5 +1,5 @@
 /* JACKED v2 — service worker propriu (scope: folderul v2/). Cache separat de v1. */
-const CACHE = "jacked2-v2";
+const CACHE = "jacked2-v3";
 const ASSETS = [
   "./",
   "index.html",
@@ -23,7 +23,7 @@ const ASSETS = [
 ];
 
 self.addEventListener("install", e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS.map(u => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", e => {
@@ -37,16 +37,11 @@ self.addEventListener("activate", e => {
 // stale-while-revalidate: răspuns instant din cache, actualizare în fundal pentru următoarea deschidere
 self.addEventListener("fetch", e => {
   const url = new URL(e.request.url);
-  if (url.origin !== location.origin) return; // YouTube etc. merg direct la rețea
-  if (e.request.method !== "GET") return;
-  e.respondWith(
-    caches.open(CACHE).then(async c => {
-      const hit = await c.match(e.request, { ignoreSearch: true });
-      const net = fetch(e.request).then(res => {
-        if (res && res.ok) c.put(e.request, res.clone());
-        return res;
-      }).catch(() => hit);
-      return hit || net;
-    })
-  );
+  if (url.origin !== location.origin || e.request.method !== "GET") return; // YouTube etc. merg direct la rețea
+  const net = caches.open(CACHE).then(c => fetch(e.request, e.request.mode === "navigate" ? undefined : { cache: "no-cache" }).then(res => {
+    if (res.ok && res.type === "basic") return c.put(e.request, res.clone()).then(() => res, () => res);
+    return res;
+  }));
+  e.waitUntil(net.catch(() => {}));
+  e.respondWith(caches.open(CACHE).then(c => c.match(e.request, { ignoreSearch: true })).then(hit => hit || net));
 });

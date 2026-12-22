@@ -16,7 +16,7 @@ const REST = { compound: 120, iso: 75, core: 45 };
 /* ===== Zilele ===== */
 const DAYS = {
   fullA: {
-    id: "fullA", name: "Full A", sub: "Presă picioare · împins înclinat · ramat", kind: "forta", color: "#C43A2F",
+    id: "fullA", short: "Full A", name: "Full A", sub: "Presă picioare · împins înclinat · ramat", kind: "forta", color: "#C43A2F",
     grad: "linear-gradient(150deg,#D94A3F,#96231C)",
     plan: [
       { ex: "leg-press-high", sets: 3, repLow: 8, repHigh: 12 },
@@ -27,7 +27,7 @@ const DAYS = {
     ]
   },
   fullB: {
-    id: "fullB", name: "Full B", sub: "RDL · presă piept · helcometru", kind: "forta", color: "#2456A6",
+    id: "fullB", short: "Full B", name: "Full B", sub: "RDL · presă piept · helcometru", kind: "forta", color: "#2456A6",
     grad: "linear-gradient(150deg,#3A6FC8,#1C3F82)",
     plan: [
       { ex: "db-rdl", sets: 3, repLow: 8, repHigh: 12 },
@@ -38,7 +38,7 @@ const DAYS = {
     ]
   },
   fullC: {
-    id: "fullC", name: "Full C", sub: "Genuflexiune la cutie · umeri · hip thrust", kind: "forta", color: "#1E7A46",
+    id: "fullC", short: "Full C", name: "Full C", sub: "Genuflexiune la cutie · umeri · hip thrust", kind: "forta", color: "#1E7A46",
     grad: "linear-gradient(150deg,#2FA265,#176B3E)",
     plan: [
       { ex: "goblet-box-squat", sets: 3, repLow: 8, repHigh: 12 },
@@ -49,7 +49,7 @@ const DAYS = {
     ]
   },
   walk: {
-    id: "walk", name: "Mers", sub: "Plimbare 30–45 min · zi liberă de forță", kind: "odihna", color: "#5B6067",
+    id: "walk", short: "Mers", name: "Mers", sub: "Plimbare 30–45 min · zi liberă de forță", kind: "odihna", color: "#5B6067",
     grad: "linear-gradient(150deg,#737982,#3F444B)"
   },
   /* Zilele vechi (Recomp 4+2): rămân doar ca istoricul și o ședință începută să se afișeze; nu mai sunt în săptămână. */
@@ -81,7 +81,7 @@ const DAYS = {
     ]
   },
   cardioZ2: {
-    id: "cardioZ2", name: "Zonă 2", sub: "Cardio ușor 30–40 min · mobilitate scurtă", kind: "cardio", color: "#B5651D",
+    id: "cardioZ2", short: "Zonă 2", name: "Zonă 2", sub: "Cardio ușor 30–40 min · mobilitate scurtă", kind: "cardio", color: "#B5651D",
     grad: "linear-gradient(150deg,#D27A2C,#8A4512)"
   },
   upperB: {
@@ -112,7 +112,7 @@ const DAYS = {
     ]
   },
   intervals: {
-    id: "intervals", name: "Intervale 4×4", sub: "Cardio intens · 2 exerciții de trunchi", kind: "intervale", color: "#A3321F",
+    id: "intervals", short: "4×4", name: "Intervale 4×4", sub: "Cardio intens · 2 exerciții de trunchi", kind: "intervale", color: "#A3321F",
     grad: "linear-gradient(150deg,#C9452E,#7A2114)",
     core: [
       { ex: "dead-bug", sets: 2, repLow: 8, repHigh: 10 },
@@ -120,7 +120,7 @@ const DAYS = {
     ]
   },
   rest: {
-    id: "rest", name: "Odihnă activă", sub: "Plimbare 30–45 min · mobilitate opțional", kind: "odihna", color: "#5B6067",
+    id: "rest", short: "Odihnă", name: "Odihnă activă", sub: "Plimbare 30–45 min · mobilitate opțional", kind: "odihna", color: "#5B6067",
     grad: "linear-gradient(150deg,#737982,#3F444B)"
   }
 };
@@ -143,7 +143,8 @@ const GRUPE = {
 
 /* ===== Exercițiile =====
    unit: rep (greutate × repetări), s (greutate × secunde), m (greutate × metri)
-   inc: cel mai mic increment de greutate (kg); compound: pauză lungă; core: pauză 45 s; perSide: pe fiecare parte */
+   inc: cel mai mic increment de greutate (kg); compound: pauză lungă; core: pauză 45 s; perSide: pe fiecare parte;
+   range: intervalul propriu, folosit când înlocuiește un exercițiu cu altă unitate de măsură */
 const EX = {
   /* ---- Upper A ---- */
   "inc-db-press": {
@@ -317,7 +318,7 @@ const EX = {
     subs: ["side-plank"]
   },
   "dead-bug": {
-    name: "Dead bug", grp: ["trunchi"], core: true, inc: 0, video: "dead-bug", unit: "rep", bodyweight: true,
+    name: "Dead bug", grp: ["trunchi"], core: true, inc: 0, video: "dead-bug", unit: "rep", bodyweight: true, range: [8, 10],
     cues: [
       "Culcat pe spate, șoldurile și genunchii la 90°, brațele întinse spre tavan, lombarul lipit de podea.",
       "Expiră și întinde lent un picior spre podea și brațul opus peste cap, fără ca lombarul să se dezlipească.",
@@ -489,7 +490,7 @@ const EX = {
     subs: ["calf-standing"]
   },
   "plank-weighted": {
-    name: "Plank cu încărcare", grp: ["trunchi"], core: true, inc: 2.5, video: "plank-weighted", unit: "s",
+    name: "Plank cu încărcare", grp: ["trunchi"], core: true, inc: 2.5, video: "plank-weighted", unit: "s", range: [30, 45],
     cues: [
       "Pe antebrațe, coatele sub umeri, corpul în linie dreaptă de la cap la călcâie.",
       "Discul pe partea de sus a spatelui, pus de cineva sau așezat cu grijă; fără greutate dacă ești singur și nu ajungi.",
@@ -501,7 +502,7 @@ const EX = {
     subs: ["dead-bug"]
   },
   "suitcase-carry": {
-    name: "Suitcase carry", grp: ["trunchi"], core: true, inc: 2.5, video: "suitcase-carry", unit: "m", perSide: true,
+    name: "Suitcase carry", grp: ["trunchi"], core: true, inc: 2.5, video: "suitcase-carry", unit: "m", perSide: true, range: [20, 30],
     cues: [
       "O ganteră într-o mână, lângă coapsă, brațul întins.",
       "Umerii la același nivel, pieptul sus; corpul nu se înclină spre greutate.",
@@ -527,7 +528,7 @@ const EX = {
     subs: ["dead-bug"]
   },
   "side-plank": {
-    name: "Side plank", grp: ["trunchi"], core: true, inc: 0, video: "side-plank", unit: "s", bodyweight: true, perSide: true,
+    name: "Side plank", grp: ["trunchi"], core: true, inc: 0, video: "side-plank", unit: "s", bodyweight: true, perSide: true, range: [20, 30],
     cues: [
       "Cotul sub umăr, picioarele întinse și suprapuse sau cu cel de sus în față.",
       "Ridică șoldul până corpul e în linie dreaptă; fesele strânse.",
@@ -573,7 +574,7 @@ const EX = {
     safety: "Mișcare de șold, nu de lombar; fără hiperextensie sus."
   },
   "quad-iso-60": {
-    name: "Izometrie cvadriceps la ~60°", grp: ["cvadriceps"], inc: 2.5, video: "quad-iso-60", sub: true, unit: "s",
+    name: "Izometrie cvadriceps la ~60°", grp: ["cvadriceps"], inc: 2.5, video: "quad-iso-60", sub: true, unit: "s", range: [20, 30],
     cues: [
       "La aparatul de extensii: ridică perna până la ~60° și ține. Sau wall sit la același unghi.",
       "20 s ținut, respirație normală.",
