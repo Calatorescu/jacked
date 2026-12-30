@@ -1,4 +1,4 @@
-const CACHE = "jacked-v14";
+const CACHE = "jacked-v15";
 const ASSETS = [
   "./",
   "index.html",

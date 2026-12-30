@@ -1,5 +1,5 @@
 /* JACKED v2 — service worker propriu (scope: folderul v2/). Cache separat de v1. */
-const CACHE = "jacked2-v3";
+const CACHE = "jacked2-v4";
 const ASSETS = [
   "./",
   "index.html",
